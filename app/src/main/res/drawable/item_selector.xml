@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://android.com">
+<selector xmlns:android="http://schemas.">
     <item android:state_focused="true">
         <shape><solid android:color="#2E5BFF" /><corners android:radius="6dp" /></shape>
     </item>

@@ -1,121 +1,196 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D0F14"
-    android:orientation="horizontal">
+    android:background="#000000">
 
-    <!-- Left Sidebar: Categories & Channels -->
-    <LinearLayout
-        android:id="@+id/sidebar"
-        android:layout_width="320dp"
+    <!-- 1. Full-Screen Background Dual-Engine Video -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/exoPlayerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <org.videolan.libvlc.util.VLCVideoLayout
+        android:id="@+id/vlcVideoLayout"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#141821"
+        android:visibility="gone" />
+
+    <!-- 2. Auto-Hiding Bottom Zapping OSD Banner (TiviMate Info Bar) -->
+    <LinearLayout
+        android:id="@+id/bottomOsd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#E60D111A"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="16dp"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <Spinner
-                android:id="@+id/spinnerCategory"
+            <TextView
+                android:id="@+id/tvOsdChannel"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="#1E2433" />
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btnRefresh"
+            <TextView
+                android:id="@+id/tvOsdServer"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:layout_marginStart="4dp"
-                android:text="Sync"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:background="#2E5BFF"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/etSearch"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="6dp"
-            android:background="#1E2433"
-            android:hint="Search channels..."
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:paddingHorizontal="10dp"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#8892A6"
-            android:textSize="13sp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvChannels"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="6dp"
-            android:layout_weight="1" />
-    </LinearLayout>
-
-    <!-- Right Area: Dual-Engine Video Player -->
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:background="#000000">
-
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/exoPlayerView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <org.videolan.libvlc.util.VLCVideoLayout
-            android:id="@+id/vlcVideoLayout"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-        <!-- Top Status & Load Balancer Control Bar -->
-        <LinearLayout
-            android:id="@+id/topBar"
+        <TextView
+            android:id="@+id/tvOsdNow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#99000000"
+            android:layout_marginTop="4dp"
+            android:textColor="#E2E8F0"
+            android:textSize="15sp" />
+
+        <ProgressBar
+            android:id="@+id/pbOsd"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="6dp"
+            android:max="100"
+            android:progressTint="#2E5BFF" />
+
+        <TextView
+            android:id="@+id/tvOsdNext"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#94A3B8"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 3. TiviMate Translucent Overlay Guide -->
+    <LinearLayout
+        android:id="@+id/guideOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D9090C12"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Top EPG Preview & Action Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#CC131824"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="10dp">
 
-            <TextView
-                android:id="@+id/tvStatus"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Select a channel"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvGuideTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="CairoTV Live Guide"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvGuideEpgDetail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Select a channel • Long-press to Favorite"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etSearch"
+                android:layout_width="170dp"
+                android:layout_height="38dp"
+                android:background="#1E2536"
+                android:hint="Search..."
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:paddingHorizontal="10dp"
                 android:textColor="#FFFFFF"
-                android:textSize="14sp" />
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnNextBackup"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:text="Next Backup"
+                android:layout_marginStart="6dp"
+                android:text="Backup"
                 android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSwitchEngine"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:layout_marginStart="6dp"
-                android:text="Engine: Auto"
+                android:layout_marginStart="4dp"
+                android:text="Auto"
                 android:textSize="11sp" />
 
             <Button
-                android:id="@+id/btnFullscreen"
+                android:id="@+id/btnRefresh"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:layout_marginStart="6dp"
-                android:text="Full"
+                android:layout_marginStart="4dp"
+                android:text="Sync"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnHideGuide"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:text="Watch"
                 android:textSize="11sp" />
         </LinearLayout>
-    </FrameLayout>
-</LinearLayout>
+
+        <!-- Dual Pane: Categories (Left) + Channels & Live EPG (Right) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvCategories"
+                android:layout_width="190dp"
+                android:layout_height="match_parent"
+                android:background="#B3111622"
+                android:padding="4dp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvChannels"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="#B3111622"
+                android:padding="4dp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

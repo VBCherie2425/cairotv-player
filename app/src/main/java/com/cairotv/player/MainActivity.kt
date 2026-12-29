@@ -424,7 +424,6 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
                 }
             }
         } catch (_: Exception) {}
-    }
 
     private fun tryNextStream(reason: String) {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return

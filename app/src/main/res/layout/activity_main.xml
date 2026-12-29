@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- 1. Full-Screen Background Dual-Engine Video -->
+    <!-- Full-Screen Background Dual-Engine Video -->
     <androidx.media3.ui.PlayerView
         android:id="@+id/exoPlayerView"
         android:layout_width="match_parent"
@@ -16,7 +16,7 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- 2. Auto-Hiding Bottom Zapping OSD Banner (TiviMate Info Bar) -->
+    <!-- Auto-Hiding Bottom Zapping OSD Banner -->
     <LinearLayout
         android:id="@+id/bottomOsd"
         android:layout_width="match_parent"
@@ -80,7 +80,7 @@
             android:textSize="13sp" />
     </LinearLayout>
 
-    <!-- 3. TiviMate Translucent Overlay Guide -->
+    <!-- TiviMate Translucent Overlay Guide -->
     <LinearLayout
         android:id="@+id/guideOverlay"
         android:layout_width="match_parent"
@@ -89,14 +89,14 @@
         android:orientation="vertical"
         android:padding="12dp">
 
-        <!-- Top EPG Preview & Action Bar -->
+        <!-- Top Action Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#CC131824"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="10dp">
+            android:padding="8dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -108,38 +108,46 @@
                     android:id="@+id/tvGuideTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CairoTV Live Guide"
+                    android:text="CairoTV Player"
                     android:textColor="#FFFFFF"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvGuideEpgDetail"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Select a channel • Long-press to Favorite"
+                    android:text="Tap '+ Playlist' to add M3U, Xtream, or local file"
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
 
             <EditText
                 android:id="@+id/etSearch"
-                android:layout_width="170dp"
+                android:layout_width="140dp"
                 android:layout_height="38dp"
                 android:background="#1E2536"
                 android:hint="Search..."
                 android:imeOptions="actionSearch"
                 android:inputType="text"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#64748B"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnAddPlaylist"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:text="+ Playlist"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnNextBackup"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="4dp"
                 android:text="Backup"
                 android:textSize="11sp" />
 
@@ -152,14 +160,6 @@
                 android:textSize="11sp" />
 
             <Button
-                android:id="@+id/btnRefresh"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:text="Sync"
-                android:textSize="11sp" />
-
-            <Button
                 android:id="@+id/btnHideGuide"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
@@ -168,7 +168,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Dual Pane: Categories (Left) + Channels & Live EPG (Right) -->
+        <!-- Dual Pane: Categories (Left) + Channels (Right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -178,7 +178,7 @@
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvCategories"
-                android:layout_width="190dp"
+                android:layout_width="180dp"
                 android:layout_height="match_parent"
                 android:background="#B3111622"
                 android:padding="4dp" />

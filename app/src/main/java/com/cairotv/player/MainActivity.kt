@@ -500,7 +500,11 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
         }
     }
 
-    private fun stopAllPlayback() { cancelWatchdog(); try { exoPlayer?.stop() } catch (_: Exception) {}; try { vlcPlayer?.stop() } catch (_: Exception) {} }
+    private fun stopAllPlayback() {
+        cancelWatchdog()
+        try { exoPlayer?.stop() } catch (_: Exception) {}
+        try { vlcPlayer?.stop() } catch (_: Exception) {}
+    }
     private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
 

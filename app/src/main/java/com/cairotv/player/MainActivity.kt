@@ -340,10 +340,11 @@ class MainActivity : AppCompatActivity() {
     private fun saveChannelsToDisk() {
         val arr = JSONArray()
         for (ch in masterChannels.values) {
-            val obj = JSONObject().apply {
-                put("name", ch.name); put("category", ch.category); put("logo", ch.logo); put("epgId", ch.epgId)
-                val sArr = JSONArray()
-                for (s in ch.streams) {
+            val obj = JSONObject()
+            obj.put("name", ch.name); obj.put("category", ch.category); obj.put("logo", ch.logo); obj.put("epgId", ch.epgId)
+            val sArr = JSONArray()
+            for (s in ch.streams) {
+                val sObj = JSONObject()
 
 cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.kt
 
@@ -448,7 +449,7 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
                 .setConnectTimeoutMs(5000).setReadTimeoutMs(5000).setAllowCrossProtocolRedirects(true)
             val mb = MediaItem.Builder().setUri(Uri.parse(stream.url))
             if (stream.drmKey.contains(":")) mb.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).build())
-            exoPlayer?.setMediaSource(DefaultMediaSourceFactory(this).setDataSourceFactory(httpFactory).createMediaSource(mb.build()))
+            exoPlayer?.setMediaSource(DefaultMediaSourceFactory(this@MainActivity).setDataSourceFactory(httpFactory).createMediaSource(mb.build()))
             exoPlayer?.prepare(); exoPlayer?.playWhenReady = true
         } catch (_: Exception) { playWithVLC(stream) }
     }

@@ -374,39 +374,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-
-                   list.add(
-                        Channel(
-                            id = obj.optInt("id"),
-                            name = obj.optString("name"),
-                            category = obj.optString("category"),
-                            logo = obj.optString("logo"),
-                            streams = streams
-                        )
-                    )
-                }
-                withContext(Dispatchers.Main) {
-                    rvChannels.adapter = ChannelAdapter(list)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
->
-                   list.add(
-                        Channel(
-                            id = obj.optInt("id"),
-                            name = obj.optString("name"),
-                            category = obj.optString("category"),
-                            logo = obj.optString("logo"),
-                            streams = streams
-                        )
-                    )
-                }
-                withContext(Dispatchers.Main) {
-                    rvChannels.adapter = ChannelAdapter(list)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
->                    tvStatus.text = "Failed loading channels: ${e.message}"
+                    tvStatus.text = "Failed loading channels: ${e.message}"
                 }
             }
         }

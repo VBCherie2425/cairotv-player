@@ -616,6 +616,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { tryNextStream("VLC Error") }
     }
 
+    }
     private fun showTrackPickerDialog() {
         val player = exoPlayer ?: return
         val groups = player.currentTracks.groups
@@ -624,13 +625,14 @@ class MainActivity : AppCompatActivity() {
 
 
 
+    }
     private fun showTrackPickerDialog() {
         val player = exoPlayer ?: return
         val groups = player.currentTracks.groups
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
 
->        for (group in groups) {
+        for (group in groups) {
             if (group.type == C.TRACK_TYPE_AUDIO || group.type == C.TRACK_TYPE_TEXT) {
                 val prefix = if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle"
                 for (i in 0 until group.length) {

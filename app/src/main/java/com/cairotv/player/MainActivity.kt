@@ -258,6 +258,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun prefs() = getSharedPreferences("cairotv_prefs", Context.MODE_PRIVATE)
 
+
+    private fun hasMasterPin(): Boolean = !(prefs().getString("master_pin", "") ?: "").isEmpty()
+
+    private fun isCategoryLocked(category: String): Boolean {
+        if (!hasMasterPin()) return false
+        val lockedCats = prefs().getStringSet("locked_categories", emptySet()) ?: emptySet()
+        if (lockedCats.contains(category)) return true
+        val low = category.lowercase(Locale.ROOT)
+        return listOf("adult", "xxx", "18+", "+18", "erotic", "porn").any { low.contains(it) }
+    }
+
     private fun requirePin(title: String, onGranted: () -> Unit) {
         val savedPin = prefs().getString("master_pin", "") ?: ""
         if (savedPin.isEmpty()) {
@@ -378,7 +389,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("CairoTV Settings")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> if (lockLists) requirePin("Enter PIN to Edit Playlists") { showAddPlaylistDialog() } else showAddPlaylistDialog()
+                    0 -> if (hasMasterPin()) requirePin("Enter PIN to Access Playlist & EPG URLs") { showAddPlaylistDialog() } else showAddPlaylistDialog()
                     1 -> {
                         p.edit().putBoolean("auto_start_boot", !bootOn).apply()
                         Toast.makeText(this, "Auto-Start on Boot: ${if (!bootOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
@@ -425,7 +436,7 @@ class MainActivity : AppCompatActivity() {
                             refreshCategoriesAndList()
                             Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
                         }
-                        if (lockLists) requirePin("Enter PIN to Clear Playlists", clearAction) else clearAction()
+                        if (hasMasterPin()) requirePin("Enter PIN to Clear Playlists", clearAction) else clearAction()
                     }
                 }
             }
@@ -802,9 +813,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun zapChannel(delta: Int) {
         if (visibleChannels.isEmpty()) return
-        currentChannelIndex = (currentChannelIndex + delta + visibleChannels.size) % visibleChannels.size
-        currentStreamIndex = 0
-        playCurrentStream()
+        val nextIdx = (currentChannelIndex + delta + visibleChannels.size) % visibleChannels.size
+        val nextCh = visibleChannels[nextIdx]
+        val doZap = {
+            currentChannelIndex = nextIdx
+            currentStreamIndex = 0
+            playCurrentStream()
+        }
+        if (isCategoryLocked(nextCh.category)) {
+            requirePin("Parental Control: ${nextCh.category}", doZap)
+        } else {
+            doZap()
+        }
     }
 
     private fun getFavorites(): MutableSet<String> =
@@ -857,7 +877,7 @@ class MainActivity : AppCompatActivity() {
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
         prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).apply()
         saveVodProgress()
-        stopAllPlayback(); startWatchdog(); updateGuideHeader(ch)
+        stopAllPlayback(); findViewById<View>(R.id.ivGuideWatermark)?.visibility = View.GONE; startWatchdog(); updateGuideHeader(ch)
         val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format in listOf("rtmp", "rtsp", "udp") || stream.url.startsWith("rtmp", true) || stream.url.startsWith("udp", true) }
         if (stream.format == "youtube") playYouTubeStream(stream) else if (useVlc) playWithVLC(stream) else playWithExo(stream)
     }
@@ -1069,14 +1089,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun stopAllPlayback() { cancelWatchdog(); try { exoPlayer?.stop() } catch (_: Exception) {}; try { vlcPlayer?.stop() } catch (_: Exception) {} }
+    private fun stopAllPlayback() {
+        findViewById<View>(R.id.ivGuideWatermark)?.visibility = View.VISIBLE cancelWatchdog(); try { exoPlayer?.stop() } catch (_: Exception) {}; try { vlcPlayer?.stop() } catch (_: Exception) {} }
     private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
 
     inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
-        override fun onBindViewHolder(holder: VH, position: Int) { val c = cats[position]; holder.tv.text = c; holder.itemView.setOnClickListener { applyFilter(c, etSearch.text.toString()) } }
+        override fun onBindViewHolder(holder: VH, position: Int) { val c = cats[position]; holder.tv.text = c; holder.itemView.setOnClickListener { if (isCategoryLocked(c)) requirePin("Parental Control: $c") { applyFilter(c, etSearch.text.toString()) } else applyFilter(c, etSearch.text.toString()) } }
         override fun getItemCount() = cats.size
     }
 
@@ -1101,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
                     if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
                     else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
                 }
-                if (hasPin && lockedCats.contains(ch.category)) {
+                if (isCategoryLocked(ch.category)) {
                     requirePin("Parental Control: ${ch.category}", launchAction)
                 } else {
                     launchAction()

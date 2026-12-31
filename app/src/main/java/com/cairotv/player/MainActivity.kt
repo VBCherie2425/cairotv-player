@@ -771,4 +771,3 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() { saveVodProgress(); super.onDestroy(); stopAllPlayback(); exoPlayer?.release(); vlcPlayer?.release(); libVLC?.release() }
-}

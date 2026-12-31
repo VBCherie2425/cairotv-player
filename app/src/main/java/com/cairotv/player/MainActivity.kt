@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.OnBackPressedCallback
 import android.text.InputType
 import android.os.Handler
 import android.os.Looper
@@ -762,6 +763,25 @@ class MainActivity : AppCompatActivity() {
         rvChannels.adapter = ChannelAdapter(visibleChannels)
     }
 
+
+    private var lastBackPressMs = 0L
+
+    private fun handleSmartBack() {
+        if (guideOverlay.visibility != View.VISIBLE) {
+            guideOverlay.visibility = View.VISIBLE
+            bottomOsd.visibility = View.GONE
+            rvChannels.requestFocus()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs < 2000L) {
+            moveTaskToBack(true)
+        } else {
+            lastBackPressMs = now
+            Toast.makeText(this, "Press Back again to minimize", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (guideOverlay.visibility != View.VISIBLE) {
             when (keyCode) {
@@ -772,8 +792,10 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { zapChannel(1); return true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { tryNextStream("Backup switch"); return true }
             }
-        } else if (keyCode == KeyEvent.KEYCODE_BACK && visibleChannels.isNotEmpty() && currentChannelIndex >= 0) {
-            guideOverlay.visibility = View.GONE; showOsdBanner("Live"); return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            handleSmartBack()
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }

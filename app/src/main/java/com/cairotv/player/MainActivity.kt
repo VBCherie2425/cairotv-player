@@ -1090,6 +1090,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopAllPlayback() {
+        findViewById<View>(R.id.ivGuideWatermark)?.visibility = View.VISIBLE
+        cancelWatchdog()
+        try { exoPlayer?.stop() } catch (_: Exception) {}
+        try { vlcPlayer?.stop() } catch (_: Exception) {}
+    }
         findViewById<View>(R.id.ivGuideWatermark)?.visibility = View.VISIBLE cancelWatchdog(); try { exoPlayer?.stop() } catch (_: Exception) {}; try { vlcPlayer?.stop() } catch (_: Exception) {} }
     private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }

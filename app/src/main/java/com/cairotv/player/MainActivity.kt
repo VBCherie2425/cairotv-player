@@ -1,11 +1,15 @@
 package com.cairotv.player
 
 import android.app.AlertDialog
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Rational
 import android.util.Xml
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -22,6 +26,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -55,26 +60,38 @@ import java.util.zip.GZIPInputStream
 
 data class StreamLink(val url: String, val format: String, val userAgent: String = "", val drmKey: String = "")
 data class EpgEntry(val start: Long, val stop: Long, val title: String)
-data class Channel(val name: String, var category: String, var logo: String, var epgId: String, val streams: MutableList<StreamLink> = mutableListOf())
+data class Channel(
+    val name: String,
+    var category: String,
+    var logo: String,
+    var epgId: String,
+    var mediaType: String = "LIVE",
+    val streams: MutableList<StreamLink> = mutableListOf()
+)
 
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
 
     private lateinit var guideOverlay: LinearLayout
     private lateinit var bottomOsd: LinearLayout
+    private lateinit var vodControlsRow: LinearLayout
     private lateinit var rvCategories: RecyclerView
     private lateinit var rvChannels: RecyclerView
     private lateinit var etSearch: EditText
     private lateinit var exoPlayerView: PlayerView
     private lateinit var vlcVideoLayout: VLCVideoLayout
+
     private lateinit var tvGuideTitle: TextView
     private lateinit var tvGuideEpgDetail: TextView
     private lateinit var tvOsdChannel: TextView
     private lateinit var tvOsdServer: TextView
     private lateinit var tvOsdNow: TextView
     private lateinit var tvOsdNext: TextView
+    private lateinit var tvVodTime: TextView
     private lateinit var pbOsd: ProgressBar
+    private lateinit var seekVod: SeekBar
     private lateinit var btnSwitchEngine: Button
+    private lateinit var btnPlayPause: Button
 
     private var exoPlayer: ExoPlayer? = null
     private var libVLC: LibVLC? = null
@@ -86,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     private var currentChannelIndex = -1
     private var currentStreamIndex = 0
     private var engineMode = 0
+    private var activeMediaTab = "LIVE"
     private var selectedCategory = "All"
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -108,6 +126,7 @@ class MainActivity : AppCompatActivity() {
 
         guideOverlay = findViewById(R.id.guideOverlay)
         bottomOsd = findViewById(R.id.bottomOsd)
+        vodControlsRow = findViewById(R.id.vodControlsRow)
         rvCategories = findViewById(R.id.rvCategories)
         rvChannels = findViewById(R.id.rvChannels)
         etSearch = findViewById(R.id.etSearch)
@@ -119,8 +138,11 @@ class MainActivity : AppCompatActivity() {
         tvOsdServer = findViewById(R.id.tvOsdServer)
         tvOsdNow = findViewById(R.id.tvOsdNow)
         tvOsdNext = findViewById(R.id.tvOsdNext)
+        tvVodTime = findViewById(R.id.tvVodTime)
         pbOsd = findViewById(R.id.pbOsd)
+        seekVod = findViewById(R.id.seekVod)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
 
         exoPlayerView.useController = false
         rvCategories.layoutManager = LinearLayoutManager(this)
@@ -135,8 +157,13 @@ class MainActivity : AppCompatActivity() {
         exoPlayerView.setOnClickListener(tapToShowGuide)
         vlcVideoLayout.setOnClickListener(tapToShowGuide)
 
+        findViewById<Button>(R.id.tabLive).setOnClickListener { switchTab("LIVE") }
+        findViewById<Button>(R.id.tabMovies).setOnClickListener { switchTab("MOVIE") }
+        findViewById<Button>(R.id.tabSeries).setOnClickListener { switchTab("SERIES") }
         findViewById<Button>(R.id.btnAddPlaylist).setOnClickListener { showAddPlaylistDialog() }
+        findViewById<Button>(R.id.btnTracks).setOnClickListener { showTrackPickerDialog() }
         findViewById<Button>(R.id.btnNextBackup).setOnClickListener { tryNextStream("Manual switch") }
+        findViewById<Button>(R.id.btnPip).setOnClickListener { enterPipMode() }
         findViewById<Button>(R.id.btnHideGuide).setOnClickListener {
             guideOverlay.visibility = View.GONE
             showOsdBanner("Live")
@@ -146,6 +173,14 @@ class MainActivity : AppCompatActivity() {
             btnSwitchEngine.text = when (engineMode) { 1 -> "Exo"; 2 -> "VLC"; else -> "Auto" }
             playCurrentStream()
         }
+        btnPlayPause.setOnClickListener { togglePlayPause() }
+        seekVod.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) seekToPercent(progress)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
         etSearch.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 applyFilter(selectedCategory, etSearch.text.toString()); true
@@ -153,6 +188,39 @@ class MainActivity : AppCompatActivity() {
         }
         initEngines()
         loadSavedPlaylistsFromDisk()
+        startVodProgressTicker()
+    }
+
+    private fun switchTab(tab: String) {
+        activeMediaTab = tab
+        selectedCategory = "All"
+        refreshCategoriesAndList()
+    }
+
+    private fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                guideOverlay.visibility = View.GONE
+                bottomOsd.visibility = View.GONE
+                val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (currentChannelIndex >= 0) enterPipMode()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            guideOverlay.visibility = View.GONE
+            bottomOsd.visibility = View.GONE
+        } else {
+            guideOverlay.visibility = View.VISIBLE
+        }
     }
 
     private fun showAddPlaylistDialog() {
@@ -205,6 +273,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun classifyMediaType(name: String, cat: String, url: String): String {
+        val u = url.lowercase(Locale.ROOT)
+        val n = name.lowercase(Locale.ROOT)
+        val c = cat.lowercase(Locale.ROOT)
+        if (u.contains("/series/") || c.contains("series") || Regex("""s\d{1,2}\s*e\d{1,2}""").containsMatchIn(n)) return "SERIES"
+        if (u.contains("/movie/") || u.endsWith(".mp4") || u.endsWith(".mkv") || u.endsWith(".avi") || c.contains("movie") || c.contains("vod")) return "MOVIE"
+        return "LIVE"
+    }
+
     private fun importFromUrl(playlistUrl: String, epgUrl: String) {
         tvGuideEpgDetail.text = "Downloading & merging streams..."
         lifecycleScope.launch(Dispatchers.IO) {
@@ -226,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     refreshCategoriesAndList()
-                    tvGuideEpgDetail.text = "Loaded ${masterChannels.size} load-balanced channels"
+                    tvGuideEpgDetail.text = "Loaded ${masterChannels.size} channels/VODs"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { tvGuideEpgDetail.text = "Import failed: ${e.message}" }
@@ -242,7 +319,7 @@ class MainActivity : AppCompatActivity() {
                 saveChannelsToDisk()
                 withContext(Dispatchers.Main) {
                     refreshCategoriesAndList()
-                    tvGuideEpgDetail.text = "Loaded ${masterChannels.size} channels from file"
+                    tvGuideEpgDetail.text = "Loaded ${masterChannels.size} items from file"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { tvGuideEpgDetail.text = "File error: ${e.message}" }
@@ -281,13 +358,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun addStreamToChannel(name: String, cat: String, logo: String, epgId: String, url: String, ua: String, drm: String) {
         val key = name.lowercase(Locale.ROOT).trim()
+        val mType = classifyMediaType(name, cat, url)
         val existing = masterChannels[key]
         if (existing != null) {
             if (existing.logo.isBlank() && logo.isNotBlank()) existing.logo = logo
             if (existing.epgId.isBlank() && epgId.isNotBlank()) existing.epgId = epgId
             if (existing.streams.none { it.url == url }) existing.streams.add(StreamLink(url, detectFormat(url), ua, drm))
         } else {
-            masterChannels[key] = Channel(name, cat, logo, epgId, mutableListOf(StreamLink(url, detectFormat(url), ua, drm)))
+            masterChannels[key] = Channel(name, cat, logo, epgId, mType, mutableListOf(StreamLink(url, detectFormat(url), ua, drm)))
         }
     }
 
@@ -332,7 +410,16 @@ class MainActivity : AppCompatActivity() {
         return try {
             val clean = s.trim()
             if (clean.length >= 20) SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(clean)?.time?.div(1000L) ?: 0L
-            else if (clean.length >= 14) SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(clean.substring(0, 14))?.time?.div(1000L) ?: 0L
+
+           stream.close()
+        } catch (_: Exception) {}
+    }
+
+    private fun parseXmlTime(s: String): Long {
+        return try {
+            val clean = s.trim()
+            if (clean.length >= 20) SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(clean)?.time?.div(1000L) ?: 0L
+>            else if (clean.length >= 14) SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(clean.substring(0, 14))?.time?.div(1000L) ?: 0L
             else 0L
         } catch (_: Exception) { 0L }
     }
@@ -341,7 +428,8 @@ class MainActivity : AppCompatActivity() {
         val arr = JSONArray()
         for (ch in masterChannels.values) {
             val obj = JSONObject()
-            obj.put("name", ch.name); obj.put("category", ch.category); obj.put("logo", ch.logo); obj.put("epgId", ch.epgId)
+            obj.put("name", ch.name); obj.put("category", ch.category); obj.put("logo", ch.logo)
+            obj.put("epgId", ch.epgId); obj.put("mediaType", ch.mediaType)
             val sArr = JSONArray()
             for (s in ch.streams) {
                 val sObj = JSONObject()
@@ -369,7 +457,14 @@ class MainActivity : AppCompatActivity() {
                         list.add(StreamLink(s.getString("url"), s.getString("format"), s.optString("ua"), s.optString("drm")))
                     }
                     val name = obj.getString("name")
-                    masterChannels[name.lowercase(Locale.ROOT)] = Channel(name, obj.getString("category"), obj.optString("logo"), obj.optString("epgId"), list)
+                    masterChannels[name.lowercase(Locale.ROOT)] = Channel(
+                        name = name,
+                        category = obj.getString("category"),
+                        logo = obj.optString("logo"),
+                        epgId = obj.optString("epgId"),
+                        mediaType = obj.optString("mediaType", "LIVE"),
+                        streams = list
+                    )
                 }
             } catch (_: Exception) {}
             withContext(Dispatchers.Main) { refreshCategoriesAndList() }
@@ -377,8 +472,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshCategoriesAndList() {
+        val sectionItems = masterChannels.values.filter { it.mediaType == currentMediaType }
         val cats = mutableListOf("★ Favorites", "All")
-        cats.addAll(masterChannels.values.map { it.category }.distinct().sorted())
+        cats.addAll(sectionItems.map { it.category }.distinct().sorted())
         rvCategories.adapter = CategoryAdapter(cats)
         applyFilter(selectedCategory, etSearch.text.toString())
     }
@@ -388,8 +484,9 @@ class MainActivity : AppCompatActivity() {
         val favs = getFavorites()
         val q = query.lowercase(Locale.ROOT).trim()
         visibleChannels = masterChannels.values.filter { ch ->
+            val typeMatch = ch.mediaType == currentMediaType
             val catMatch = when (category) { "All" -> true; "★ Favorites" -> favs.contains(ch.name); else -> ch.category == category }
-            catMatch && (q.isEmpty() || ch.name.lowercase(Locale.ROOT).contains(q))
+            typeMatch && catMatch && (q.isEmpty() || ch.name.lowercase(Locale.ROOT).contains(q))
         }
         rvChannels.adapter = ChannelAdapter(visibleChannels)
     }
@@ -465,6 +562,7 @@ class MainActivity : AppCompatActivity() {
     private fun playCurrentStream() {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
+        saveVodProgress()
         stopAllPlayback(); startWatchdog(); updateGuideHeader(ch)
         val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format == "rtmp" || stream.url.startsWith("rtmp", true) }
         if (useVlc) playWithVLC(stream) else playWithExo(stream)
@@ -478,7 +576,13 @@ class MainActivity : AppCompatActivity() {
             val mb = MediaItem.Builder().setUri(Uri.parse(stream.url))
             if (stream.drmKey.contains(":")) mb.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).build())
             exoPlayer?.setMediaSource(DefaultMediaSourceFactory(this@MainActivity).setDataSourceFactory(httpFactory).createMediaSource(mb.build()))
-            exoPlayer?.prepare(); exoPlayer?.playWhenReady = true
+            exoPlayer?.prepare()
+            val ch = visibleChannels.getOrNull(currentChannelIndex)
+            if (ch != null && ch.mediaType != "LIVE") {
+                val savedPos = getSharedPreferences("vod_pos", Context.MODE_PRIVATE).getLong(ch.name, 0L)
+                if (savedPos > 5000L) exoPlayer?.seekTo(savedPos)
+            }
+            exoPlayer?.playWhenReady = true
         } catch (_: Exception) { playWithVLC(stream) }
     }
 
@@ -492,6 +596,79 @@ class MainActivity : AppCompatActivity() {
             }
             vlcPlayer?.media = media; media.release(); vlcPlayer?.play()
         } catch (_: Exception) { tryNextStream("VLC Error") }
+    }
+
+    private fun showTrackPickerDialog() {
+        val player = exoPlayer ?: return
+        val groups = player.currentTracks.groups
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+
+
+
+    private fun showTrackPickerDialog() {
+        val player = exoPlayer ?: return
+        val groups = player.currentTracks.groups
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+
+>        for (group in groups) {
+            if (group.type == C.TRACK_TYPE_AUDIO || group.type == C.TRACK_TYPE_TEXT) {
+                val prefix = if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle"
+                for (i in 0 until group.length) {
+                    val fmt = group.getTrackFormat(i)
+                    val lang = fmt.language ?: "Track ${i + 1}"
+                    val label = fmt.label ?: lang
+                    labels.add("$prefix: $label")
+                    actions.add {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+                            .build()
+                    }
+                }
+            }
+        }
+        if (labels.isEmpty()) {
+            Toast.makeText(this, "No extra audio/subtitle tracks available yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Audio & Subtitles")
+            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+            .show()
+    }
+
+    private fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            guideOverlay.visibility = View.GONE
+            bottomOsd.visibility = View.GONE
+            val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+            enterPictureInPictureMode(params)
+        } else {
+            Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!isInPictureInPictureMode) {
+            guideOverlay.visibility = View.VISIBLE
+        }
+    }
+
+    private fun saveVodProgress() {
+        val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
+        if (ch.mediaType != "LIVE") {
+            val pos = exoPlayer?.currentPosition ?: 0L
+            if (pos > 0L) getSharedPreferences("vod_pos", Context.MODE_PRIVATE).edit().putLong(ch.name, pos).apply()
+        }
+    }
+
+    private fun formatDurationMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val m = totalSec / 60
+        val s = totalSec % 60
+        return String.format(Locale.US, "%02d:%02d", m, s)
     }
 
     private fun getNowAndNext(ch: Channel): Triple<EpgEntry?, EpgEntry?, Int> {
@@ -518,85 +695,60 @@ class MainActivity : AppCompatActivity() {
         val (nowEpg, nextEpg, pct) = getNowAndNext(ch)
         tvOsdChannel.text = "${currentChannelIndex + 1}. ${ch.name}"
         tvOsdServer.text = "Server ${currentStreamIndex + 1}/${ch.streams.size} [${stream?.format?.uppercase() ?: ""}] • $engineLabel"
-        tvOsdNow.text = if (nowEpg != null) "NOW: ${nowEpg.title} (${formatTime(nowEpg.start)} - ${formatTime(nowEpg.stop)})" else "Live Stream"
+        tvOsdNow.text = if (nowEpg != null) "NOW: ${nowEpg.title} (${formatTime(nowEpg.start)} - ${formatTime(nowEpg.stop)})" else ch.category
         tvOsdNext.text = if (nextEpg != null) "NEXT: ${nextEpg.title}" else ""
         pbOsd.progress = pct
+
+        val isVod = ch.mediaType != "LIVE"
+        vodControlsRow.visibility = if (isVod) View.VISIBLE else View.GONE
+        if (isVod) {
+            val dur = exoPlayer?.duration?.coerceAtLeast(1L) ?: 1L
+            val pos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            seekVod.progress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
+            tvVodTime.text = "${formatDurationMs(pos)} / ${formatDurationMs(dur)}"
+        }
+
         if (guideOverlay.visibility != View.VISIBLE) {
             bottomOsd.visibility = View.VISIBLE
             hideOsdRunnable?.let { uiHandler.removeCallbacks(it) }
             hideOsdRunnable = Runnable { bottomOsd.visibility = View.GONE }
-            uiHandler.postDelayed(hideOsdRunnable!!, 4500)
+            uiHandler.postDelayed(hideOsdRunnable!!, 5000)
         }
     }
 
-    private fun stopAllPlayback() {
-        cancelWatchdog()
-        try { exoPlayer?.stop() } catch (_: Exception) {}
-        try { vlcPlayer?.stop() } catch (_: Exception) {}
-    }
-
-    private fun startWatchdog() {
-        cancelWatchdog()
-        watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }
-        uiHandler.postDelayed(watchdogRunnable!!, 6000)
-    }
-
+    private fun stopAllPlayback() { cancelWatchdog(); try { exoPlayer?.stop() } catch (_: Exception) {}; try { vlcPlayer?.stop() } catch (_: Exception) {} }
+    private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
 
     inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val c = cats[position]
-            holder.tv.text = c
-            holder.itemView.setOnClickListener { applyFilter(c, etSearch.text.toString()) }
-        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
+        override fun onBindViewHolder(holder: VH, position: Int) { val c = cats[position]; holder.tv.text = c; holder.itemView.setOnClickListener { applyFilter(c, etSearch.text.toString()) } }
         override fun getItemCount() = cats.size
     }
 
     inner class ChannelAdapter(private val items: List<Channel>) : RecyclerView.Adapter<ChannelAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val tvNumber: TextView = v.findViewById(R.id.tvNumber)
-            val ivLogo: ImageView = v.findViewById(R.id.ivLogo)
-            val tvName: TextView = v.findViewById(R.id.tvName)
-            val tvServers: TextView = v.findViewById(R.id.tvServers)
-            val tvNowEpg: TextView = v.findViewById(R.id.tvNowEpg)
-            val pbChannelEpg: ProgressBar = v.findViewById(R.id.pbChannelEpg)
+            val tvNumber: TextView = v.findViewById(R.id.tvNumber); val ivLogo: ImageView = v.findViewById(R.id.ivLogo)
+            val tvName: TextView = v.findViewById(R.id.tvName); val tvServers: TextView = v.findViewById(R.id.tvServers)
+            val tvNowEpg: TextView = v.findViewById(R.id.tvNowEpg); val pbChannelEpg: ProgressBar = v.findViewById(R.id.pbChannelEpg)
         }
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val ch = items[position]
-            val isFav = getFavorites().contains(ch.name)
-            val (nowEpg, _, pct) = getNowAndNext(ch)
-            holder.tvNumber.text = "${position + 1}"
-            holder.tvName.text = if (isFav) "★ ${ch.name}" else ch.name
-            holder.tvServers.text = "${ch.streams.size} srv"
-            holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
+            val ch = items[position]; val isFav = getFavorites().contains(ch.name); val (nowEpg, _, pct) = getNowAndNext(ch)
+            holder.tvNumber.text = "${position + 1}"; holder.tvName.text = if (isFav) "★ ${ch.name}" else ch.name
+            holder.tvServers.text = "${ch.streams.size} srv"; holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
             holder.pbChannelEpg.progress = pct
             if (ch.logo.isNotBlank()) holder.ivLogo.load(ch.logo, lowRamImageLoader) else holder.ivLogo.setImageDrawable(null)
             holder.itemView.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) updateGuideHeader(ch) }
             holder.itemView.setOnClickListener {
-                if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) {
-                    guideOverlay.visibility = View.GONE
-                    showOsdBanner("Live")
-                } else {
-                    currentChannelIndex = position
-                    currentStreamIndex = 0
-                    playCurrentStream()
-                }
+                if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
+                else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
             }
             holder.itemView.setOnLongClickListener { toggleFavorite(ch.name); true }
         }
         override fun getItemCount() = items.size
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        stopAllPlayback()
-        exoPlayer?.release()
-        vlcPlayer?.release()
-        libVLC?.release()
-    }
+    override fun onDestroy() { saveVodProgress(); super.onDestroy(); stopAllPlayback(); exoPlayer?.release(); vlcPlayer?.release(); libVLC?.release() }
 }

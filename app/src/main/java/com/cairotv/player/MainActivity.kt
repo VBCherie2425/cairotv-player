@@ -545,18 +545,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
-
-    private fun startWatchdog() {
-        cancelWatchdog()
-        watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }
-        uiHandler.postDelayed(watchdogRunnable!!, 6000)
-    }
-
-    private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
-
-    inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
-        inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
->        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
         override fun onBindViewHolder(holder: VH, position: Int) {
             val c = cats[position]

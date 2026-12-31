@@ -34,6 +34,12 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -360,6 +366,8 @@ class MainActivity : AppCompatActivity() {
             "Security & Parental Controls (PIN)",
             "Player Engine: $engineLabel",
             "Switch Backup Server",
+            "Closed Captions (CC): ${if (p.getBoolean("closed_captions", true)) "ON" else "OFF"}",
+            "Control Mode: ${if (p.getBoolean("cursor_mode", false)) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}",
             "Audio & Subtitle Tracks",
             "Picture-in-Picture (PiP)",
             "Fullscreen Watch Mode",
@@ -393,13 +401,21 @@ class MainActivity : AppCompatActivity() {
                         playCurrentStream()
                     }
                     6 -> tryNextStream("Manual switch")
-                    7 -> showTrackPickerDialog()
-                    8 -> enterPipMode()
-                    9 -> {
+                    7 -> { toggleClosedCaptions(); showSettingsMenu() }
+                    8 -> {
+                        val nextCursor = !p.getBoolean("cursor_mode", false)
+                        p.edit().putBoolean("cursor_mode", nextCursor).apply()
+                        applyControlMode()
+                        Toast.makeText(this, "Control Mode: ${if (nextCursor) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}", Toast.LENGTH_SHORT).show()
+                        showSettingsMenu()
+                    }
+                    9 -> showTrackPickerDialog()
+                    10 -> enterPipMode()
+                    11 -> {
                         guideOverlay.visibility = View.GONE
                         showOsdBanner("Live")
                     }
-                    10 -> {
+                    12 -> {
                         val clearAction = {
                             masterChannels.clear()
                             epgMap.clear()
@@ -459,10 +475,12 @@ class MainActivity : AppCompatActivity() {
         return when {
             l.contains("youtube.com") || l.contains("youtu.be") -> "youtube"
             l.startsWith("rtmp://") || l.startsWith("rtmps://") -> "rtmp"
-            l.startsWith("rtsp://") -> "rtsp"
-            l.contains(".mpd") -> "dash"
-            l.contains(".m3u8") -> "hls"
-            l.contains(".ts") -> "ts"
+            l.startsWith("rtsp://") || l.startsWith("rtsps://") -> "rtsp"
+            l.startsWith("udp://") || l.startsWith("rtp://") || l.startsWith("mms://") -> "udp"
+            l.contains(".mpd") || l.contains("/manifest") -> "dash"
+            l.contains(".m3u8") || l.contains("format=m3u8") || l.contains("output=hls") -> "hls"
+            l.contains(".ts") || l.contains("output=ts") || l.contains("extension=ts") -> "ts"
+            l.contains(".mp4") || l.contains(".mkv") || l.contains(".webm") || l.contains(".avi") -> "vod"
             else -> "auto"
         }
     }
@@ -818,7 +836,7 @@ class MainActivity : AppCompatActivity() {
         prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).apply()
         saveVodProgress()
         stopAllPlayback(); startWatchdog(); updateGuideHeader(ch)
-        val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format == "rtmp" || stream.url.startsWith("rtmp", true) }
+        val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format in listOf("rtmp", "rtsp", "udp") || stream.url.startsWith("rtmp", true) || stream.url.startsWith("udp", true) }
         if (stream.format == "youtube") playYouTubeStream(stream) else if (useVlc) playWithVLC(stream) else playWithExo(stream)
     }
 
@@ -883,7 +901,21 @@ class MainActivity : AppCompatActivity() {
                 .setConnectTimeoutMs(5000).setReadTimeoutMs(5000).setAllowCrossProtocolRedirects(true)
             val mb = MediaItem.Builder().setUri(Uri.parse(stream.url))
             if (stream.drmKey.contains(":")) mb.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).build())
-            exoPlayer?.setMediaSource(DefaultMediaSourceFactory(this@MainActivity).setDataSourceFactory(httpFactory).createMediaSource(mb.build()))
+            val mediaItem = mb.build()
+            val mediaSource = when (stream.format) {
+                "hls" -> HlsMediaSource.Factory(httpFactory).setAllowChunklessPreparation(true).createMediaSource(mediaItem)
+                "dash" -> DashMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
+                "ts" -> {
+                    val ef = DefaultExtractorsFactory().setTsExtractorFlags(
+                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                    )
+                    ProgressiveMediaSource.Factory(httpFactory, ef).createMediaSource(mediaItem)
+                }
+                else -> DefaultMediaSourceFactory(this@MainActivity).setDataSourceFactory(httpFactory).createMediaSource(mediaItem)
+            }
+            applyClosedCaptionsState()
+            exoPlayer?.setMediaSource(mediaSource)
             exoPlayer?.prepare()
             val ch = visibleChannels.getOrNull(currentChannelIndex)
             if (ch != null && ch.mediaType != "LIVE") {
@@ -904,6 +936,43 @@ class MainActivity : AppCompatActivity() {
             }
             vlcPlayer?.media = media; media.release(); vlcPlayer?.play()
         } catch (_: Exception) { tryNextStream("VLC Error") }
+    }
+
+
+    private fun applyClosedCaptionsState() {
+        val ccOn = prefs().getBoolean("closed_captions", true)
+        exoPlayer?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !ccOn)
+                .setPreferredTextLanguage(if (ccOn) "en" else null)
+                .build()
+        }
+        vlcPlayer?.let { vp ->
+            if (!ccOn) vp.setSpuTrack(-1)
+        }
+    }
+
+    private fun toggleClosedCaptions() {
+        val next = !prefs().getBoolean("closed_captions", true)
+        prefs().edit().putBoolean("closed_captions", next).apply()
+        applyClosedCaptionsState()
+        Toast.makeText(this, "Closed Captions (CC): ${if (next) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyControlMode() {
+        val cursorMode = prefs().getBoolean("cursor_mode", false)
+        findViewById<View>(R.id.virtualCursorPad)?.visibility = if (cursorMode) View.VISIBLE else View.GONE
+    }
+
+    private fun startLiveClockTicker() {
+        val tvClock = findViewById<TextView>(R.id.tvLiveClock)
+        val fmt = SimpleDateFormat("EEE, MMM d • hh:mm:ss a", Locale.getDefault())
+        uiHandler.post(object : Runnable {
+            override fun run() {
+                tvClock?.text = fmt.format(Date())
+                uiHandler.postDelayed(this, 1000L)
+            }
+        })
     }
 
     private fun showTrackPickerDialog() {

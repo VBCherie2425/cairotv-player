@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
@@ -248,10 +249,115 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    private fun prefs() = getSharedPreferences("cairotv_prefs", Context.MODE_PRIVATE)
+
+    private fun requirePin(title: String, onGranted: () -> Unit) {
+        val savedPin = prefs().getString("master_pin", "") ?: ""
+        if (savedPin.isEmpty()) {
+            onGranted()
+            return
+        }
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "Enter PIN"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(input)
+            .setPositiveButton("Unlock") { _, _ ->
+                if (input.text.toString() == savedPin) {
+                    onGranted()
+                } else {
+                    Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showSecurityMenu() {
+        val p = prefs()
+        val hasPin = !(p.getString("master_pin", "") ?: "").isEmpty()
+        val lockLists = p.getBoolean("lock_playlists", false)
+        val lockedCats = p.getStringSet("locked_categories", emptySet()) ?: emptySet()
+
+        val items = arrayOf(
+            if (hasPin) "Change / Remove Master PIN" else "Set Master PIN",
+            "Protect Playlists & EPG URLs: ${if (lockLists) "ON" else "OFF"}",
+            "Parental Locked Categories (${lockedCats.size} locked)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Security & Parental Controls")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        val input = EditText(this).apply {
+                            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                            hint = "New 4-digit PIN (leave blank to clear)"
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle("Set Master PIN")
+                            .setView(input)
+                            .setPositiveButton("Save") { _, _ ->
+                                val newPin = input.text.toString().trim()
+                                p.edit().putString("master_pin", newPin).apply()
+                                Toast.makeText(this, if (newPin.isEmpty()) "PIN removed" else "Master PIN saved", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    1 -> {
+                        if (!hasPin) {
+                            Toast.makeText(this, "Set a Master PIN first", Toast.LENGTH_SHORT).show()
+                        } else {
+                            p.edit().putBoolean("lock_playlists", !lockLists).apply()
+                            showSecurityMenu()
+                        }
+                    }
+                    2 -> {
+                        if (!hasPin) {
+                            Toast.makeText(this, "Set a Master PIN first", Toast.LENGTH_SHORT).show()
+                            return@setItems
+                        }
+                        val allCats = masterChannels.values.map { it.category }.distinct().sorted().toTypedArray()
+                        if (allCats.isEmpty()) {
+                            Toast.makeText(this, "Import a playlist first to see categories", Toast.LENGTH_SHORT).show()
+                            return@setItems
+                        }
+                        val checked = BooleanArray(allCats.size) { lockedCats.contains(allCats[it]) }
+                        val updated = lockedCats.toMutableSet()
+                        AlertDialog.Builder(this)
+                            .setTitle("Select Categories to Lock")
+                            .setMultiChoiceItems(allCats, checked) { _, idx, isChecked ->
+                                if (isChecked) updated.add(allCats[idx]) else updated.remove(allCats[idx])
+                            }
+                            .setPositiveButton("Save") { _, _ ->
+                                p.edit().putStringSet("locked_categories", updated).apply()
+                                Toast.makeText(this, "${updated.size} categories locked", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
     private fun showSettingsMenu() {
+        val p = prefs()
+        val bootOn = p.getBoolean("auto_start_boot", false)
+        val lastChOn = p.getBoolean("auto_last_channel", true)
+        val autoUpdOn = p.getBoolean("auto_update_start", true)
+        val lockLists = p.getBoolean("lock_playlists", false)
         val engineLabel = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto (Exo + VLC)" }
+
         val options = arrayOf(
             "Playlists & Sources (M3U / Xtream / File)",
+            "Auto-Start App on Boot: ${if (bootOn) "ON" else "OFF"}",
+            "Wake & Play Last Channel: ${if (lastChOn) "ON" else "OFF"}",
+            "Auto-Update Playlist & EPG on Start: ${if (autoUpdOn) "ON" else "OFF"}",
+            "Security & Parental Controls (PIN)",
             "Player Engine: $engineLabel",
             "Switch Backup Server",
             "Audio & Subtitle Tracks",
@@ -263,26 +369,46 @@ class MainActivity : AppCompatActivity() {
             .setTitle("CairoTV Settings")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showAddPlaylistDialog()
+                    0 -> if (lockLists) requirePin("Enter PIN to Edit Playlists") { showAddPlaylistDialog() } else showAddPlaylistDialog()
                     1 -> {
+                        p.edit().putBoolean("auto_start_boot", !bootOn).apply()
+                        Toast.makeText(this, "Auto-Start on Boot: ${if (!bootOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                        showSettingsMenu()
+                    }
+                    2 -> {
+                        p.edit().putBoolean("auto_last_channel", !lastChOn).apply()
+                        Toast.makeText(this, "Wake & Play Last Channel: ${if (!lastChOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                        showSettingsMenu()
+                    }
+                    3 -> {
+                        p.edit().putBoolean("auto_update_start", !autoUpdOn).apply()
+                        Toast.makeText(this, "Auto-Update on Start: ${if (!autoUpdOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                        showSettingsMenu()
+                    }
+                    4 -> requirePin("Security & Parental Controls") { showSecurityMenu() }
+                    5 -> {
                         engineMode = (engineMode + 1) % 3
                         val nextName = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto" }
                         Toast.makeText(this, "Engine switched to: $nextName", Toast.LENGTH_SHORT).show()
                         playCurrentStream()
                     }
-                    2 -> tryNextStream("Manual switch")
-                    3 -> showTrackPickerDialog()
-                    4 -> enterPipMode()
-                    5 -> {
+                    6 -> tryNextStream("Manual switch")
+                    7 -> showTrackPickerDialog()
+                    8 -> enterPipMode()
+                    9 -> {
                         guideOverlay.visibility = View.GONE
                         showOsdBanner("Live")
                     }
-                    6 -> {
-                        masterChannels.clear()
-                        epgMap.clear()
-                        File(filesDir, "channels_cache.json").delete()
-                        refreshCategoriesAndList()
-                        Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
+                    10 -> {
+                        val clearAction = {
+                            masterChannels.clear()
+                            epgMap.clear()
+                            p.edit().remove("saved_sources").remove("last_channel_name").apply()
+                            File(filesDir, "channels_cache.json").delete()
+                            refreshCategoriesAndList()
+                            Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        if (lockLists) requirePin("Enter PIN to Clear Playlists", clearAction) else clearAction()
                     }
                 }
             }
@@ -364,6 +490,7 @@ class MainActivity : AppCompatActivity() {
                     conn.connectTimeout = 10000; conn.readTimeout = 15000
                     conn.inputStream.use { parseM3UStream(it) }
                 }
+                saveSourceUrl(playlistUrl, epgUrl)
                 saveChannelsToDisk()
                 if (epgUrl.isNotEmpty()) {
                     withContext(Dispatchers.Main) { tvGuideEpgDetail.text = "Loading XMLTV EPG guide..." }
@@ -483,6 +610,69 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { 0L }
     }
 
+
+    private fun saveSourceUrl(playlistUrl: String, epgUrl: String) {
+        if (playlistUrl.isBlank()) return
+        val raw = prefs().getString("saved_sources", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val updated = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("m3u") != playlistUrl) updated.put(o)
+        }
+        updated.put(JSONObject().apply {
+            put("m3u", playlistUrl)
+            put("epg", epgUrl)
+        })
+        prefs().edit().putString("saved_sources", updated.toString()).apply()
+    }
+
+    private fun autoRefreshSavedSources() {
+        if (!prefs().getBoolean("auto_update_start", true)) return
+        val raw = prefs().getString("saved_sources", "[]") ?: "[]"
+
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return }
+        if (arr.length() == 0) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val m3u = o.optString("m3u")
+                val epg = o.optString("epg")
+                try {
+                    if (m3u.isNotEmpty() && !m3u.startsWith("rtmp") && !m3u.startsWith("rtsp")) {
+                        val conn = URL(m3u).openConnection() as HttpURLConnection
+                        conn.setRequestProperty("User-Agent", "VLC/3.0.18 LibVLC/3.0.18")
+                        conn.connectTimeout = 10000; conn.readTimeout = 15000
+                        conn.inputStream.use { parseM3UStream(it) }
+                    }
+                    if (epg.isNotEmpty()) parseXmltvFromUrl(epg)
+                } catch (_: Exception) {}
+            }
+            saveChannelsToDisk()
+            withContext(Dispatchers.Main) {
+                refreshCategoriesAndList()
+                resumeLastWatchedChannel()
+                autoRefreshSavedSources()
+            }
+        }
+    }
+
+    private fun resumeLastWatchedChannel() {
+        if (!prefs().getBoolean("auto_last_channel", true)) return
+        val lastName = prefs().getString("last_channel_name", "") ?: ""
+        if (lastName.isEmpty()) return
+        val lastType = prefs().getString("last_media_type", "LIVE") ?: "LIVE"
+        currentMediaType = lastType
+        refreshCategoriesAndList()
+        val idx = visibleChannels.indexOfFirst { it.name.equals(lastName, ignoreCase = true) }
+        if (idx >= 0) {
+            currentChannelIndex = idx
+            currentStreamIndex = 0
+            guideOverlay.visibility = View.GONE
+            playCurrentStream()
+        }
+    }
+
     private fun saveChannelsToDisk() {
         val arr = JSONArray()
         for (ch in masterChannels.values) {
@@ -526,7 +716,11 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             } catch (_: Exception) {}
-            withContext(Dispatchers.Main) { refreshCategoriesAndList() }
+            withContext(Dispatchers.Main) {
+                refreshCategoriesAndList()
+                resumeLastWatchedChannel()
+                autoRefreshSavedSources()
+            }
         }
     }
 
@@ -621,6 +815,7 @@ class MainActivity : AppCompatActivity() {
     private fun playCurrentStream() {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
+        prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).apply()
         saveVodProgress()
         stopAllPlayback(); startWatchdog(); updateGuideHeader(ch)
         val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format == "rtmp" || stream.url.startsWith("rtmp", true) }
@@ -809,12 +1004,29 @@ class MainActivity : AppCompatActivity() {
             if (ch.logo.isNotBlank()) holder.ivLogo.load(ch.logo, lowRamImageLoader) else holder.ivLogo.setImageDrawable(null)
             holder.itemView.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) updateGuideHeader(ch) }
             holder.itemView.setOnClickListener {
-                if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
-                else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
+                val lockedCats = prefs().getStringSet("locked_categories", emptySet()) ?: emptySet()
+                val hasPin = !(prefs().getString("master_pin", "") ?: "").isEmpty()
+                val launchAction = {
+                    if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
+                    else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
+                }
+                if (hasPin && lockedCats.contains(ch.category)) {
+                    requirePin("Parental Control: ${ch.category}", launchAction)
+                } else {
+                    launchAction()
+                }
             }
             holder.itemView.setOnLongClickListener { toggleFavorite(ch.name); true }
         }
         override fun getItemCount() = items.size
+    }
+
+
+    override fun onResume() {
+        super.onResume()
+        if (currentChannelIndex < 0 && masterChannels.isNotEmpty()) {
+            resumeLastWatchedChannel()
+        }
     }
 
     override fun onDestroy() { saveVodProgress(); super.onDestroy(); stopAllPlayback(); exoPlayer?.release(); vlcPlayer?.release(); libVLC?.release() }

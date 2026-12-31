@@ -44,6 +44,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.stream.StreamInfo
+
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -320,6 +327,7 @@ class MainActivity : AppCompatActivity() {
     private fun detectFormat(u: String): String {
         val l = u.lowercase(Locale.ROOT)
         return when {
+            l.contains("youtube.com") || l.contains("youtu.be") -> "youtube"
             l.startsWith("rtmp://") || l.startsWith("rtmps://") -> "rtmp"
             l.startsWith("rtsp://") -> "rtsp"
             l.contains(".mpd") -> "dash"
@@ -343,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val lower = playlistUrl.lowercase(Locale.ROOT)
-                if (lower.startsWith("rtmp") || lower.startsWith("rtsp") || lower.contains(".mpd") || lower.contains(".ts")) {
+                if (lower.contains("youtube.com") || lower.contains("youtu.be") || lower.startsWith("rtmp") || lower.startsWith("rtsp") || lower.contains(".mpd") || lower.contains(".ts")) {
                     val name = Uri.parse(playlistUrl).lastPathSegment ?: "Direct Stream"
                     addStreamToChannel(name, "Direct Streams", "", "", playlistUrl, "", "")
                 } else {
@@ -612,7 +620,61 @@ class MainActivity : AppCompatActivity() {
         saveVodProgress()
         stopAllPlayback(); startWatchdog(); updateGuideHeader(ch)
         val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format == "rtmp" || stream.url.startsWith("rtmp", true) }
-        if (useVlc) playWithVLC(stream) else playWithExo(stream)
+        if (stream.format == "youtube") playYouTubeStream(stream) else if (useVlc) playWithVLC(stream) else playWithExo(stream)
+    }
+
+
+    private var newPipeInitialized = false
+
+    private fun ensureNewPipe() {
+        if (newPipeInitialized) return
+        NewPipe.init(object : Downloader() {
+            override fun execute(request: Request): Response {
+                val conn = URL(request.url()).openConnection() as HttpURLConnection
+                conn.requestMethod = request.httpMethod()
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                for ((k, vList) in request.headers()) {
+                    if (vList.isNotEmpty()) conn.setRequestProperty(k, vList.joinToString(","))
+                }
+                request.dataToSend()?.let { data ->
+                    conn.doOutput = true
+                    conn.outputStream.use { it.write(data) }
+                }
+                val code = conn.responseCode
+                val body = try { conn.inputStream.bufferedReader().readText() } catch (_: Exception) {
+                    conn.errorStream?.bufferedReader()?.readText() ?: ""
+                }
+                return Response(code, conn.responseMessage ?: "", conn.headerFields, body, conn.url.toString())
+            }
+        })
+        newPipeInitialized = true
+    }
+
+    private fun playYouTubeStream(stream: StreamLink) {
+        showOsdBanner("Resolving YouTube...")
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                ensureNewPipe()
+                val info = StreamInfo.getInfo(ServiceList.YouTube, stream.url)
+                val directUrl = when {
+                    !info.hlsUrl.isNullOrBlank() -> info.hlsUrl
+                    !info.dashMpdUrl.isNullOrBlank() -> info.dashMpdUrl
+                    info.videoStreams.isNotEmpty() -> info.videoStreams.maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }?.content
+                    else -> null
+                }
+                withContext(Dispatchers.Main) {
+                    if (!directUrl.isNullOrBlank()) {
+                        playWithExo(StreamLink(directUrl, "hls", stream.userAgent, stream.drmKey))
+                    } else {
+                        tryNextStream("YT no stream")
+                    }
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { tryNextStream("YT Failover") }
+            }
+        }
     }
 
     private fun playWithExo(stream: StreamLink) {

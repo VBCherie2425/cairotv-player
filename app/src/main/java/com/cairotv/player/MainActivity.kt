@@ -428,7 +428,7 @@ class MainActivity : AppCompatActivity() {
                         showOsdBanner("Live")
                     }
                     12 -> {
-                        val clearAction = {
+                        val clearAction: () -> Unit = {
                             masterChannels.clear()
                             epgMap.clear()
                             p.edit().remove("saved_sources").remove("last_channel_name").apply()
@@ -815,7 +815,7 @@ class MainActivity : AppCompatActivity() {
         if (visibleChannels.isEmpty()) return
         val nextIdx = (currentChannelIndex + delta + visibleChannels.size) % visibleChannels.size
         val nextCh = visibleChannels[nextIdx]
-        val doZap = {
+        val doZap: () -> Unit = {
             currentChannelIndex = nextIdx
             currentStreamIndex = 0
             playCurrentStream()
@@ -1118,7 +1118,7 @@ class MainActivity : AppCompatActivity() {
             holder.itemView.setOnClickListener {
                 val lockedCats = prefs().getStringSet("locked_categories", emptySet()) ?: emptySet()
                 val hasPin = !(prefs().getString("master_pin", "") ?: "").isEmpty()
-                val launchAction = {
+                val launchAction: () -> Unit = {
                     if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
                     else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
                 }

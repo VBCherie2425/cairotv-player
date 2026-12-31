@@ -625,55 +625,8 @@ class MainActivity : AppCompatActivity() {
 
 
     }
-    private fun showTrackPickerDialog() {
-        val player = exoPlayer ?: return
-        val groups = player.currentTracks.groups
-        val labels = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
 
-        for (group in groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO || group.type == C.TRACK_TYPE_TEXT) {
-                val prefix = if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle"
-                for (i in 0 until group.length) {
-                    val fmt = group.getTrackFormat(i)
-                    val lang = fmt.language ?: "Track ${i + 1}"
-                    val label = fmt.label ?: lang
-                    labels.add("$prefix: $label")
-                    actions.add {
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-                            .build()
-                    }
-                }
-            }
-        }
-        if (labels.isEmpty()) {
-            Toast.makeText(this, "No extra audio/subtitle tracks available yet", Toast.LENGTH_SHORT).show()
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Audio & Subtitles")
-            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-            .show()
-    }
 
-    private fun enterPipMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            guideOverlay.visibility = View.GONE
-            bottomOsd.visibility = View.GONE
-            val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-            enterPictureInPictureMode(params)
-        } else {
-            Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        if (!isInPictureInPictureMode) {
-            guideOverlay.visibility = View.VISIBLE
-        }
-    }
 
     private fun saveVodProgress() {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return

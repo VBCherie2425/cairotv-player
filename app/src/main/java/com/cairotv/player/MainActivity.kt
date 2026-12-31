@@ -345,8 +345,36 @@ class MainActivity : AppCompatActivity() {
             val sArr = JSONArray()
             for (s in ch.streams) {
                 val sObj = JSONObject()
+                sObj.put("url", s.url); sObj.put("format", s.format); sObj.put("ua", s.userAgent); sObj.put("drm", s.drmKey)
+                sArr.put(sObj)
+            }
+            obj.put("streams", sArr)
+            arr.put(obj)
+        }
+        File(filesDir, "channels_cache.json").writeText(arr.toString())
+    }
 
-cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.kt
+    private fun loadSavedPlaylistsFromDisk() {
+        val f = File(filesDir, "channels_cache.json")
+        if (!f.exists()) { refreshCategoriesAndList(); return }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val arr = JSONArray(f.readText())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val sArr = obj.getJSONArray("streams")
+                    val list = mutableListOf<StreamLink>()
+                    for (j in 0 until sArr.length()) {
+                        val s = sArr.getJSONObject(j)
+                        list.add(StreamLink(s.getString("url"), s.getString("format"), s.optString("ua"), s.optString("drm")))
+                    }
+                    val name = obj.getString("name")
+                    masterChannels[name.lowercase(Locale.ROOT)] = Channel(name, obj.getString("category"), obj.optString("logo"), obj.optString("epgId"), list)
+                }
+            } catch (_: Exception) {}
+            withContext(Dispatchers.Main) { refreshCategoriesAndList() }
+        }
+    }
 
     private fun refreshCategoriesAndList() {
         val cats = mutableListOf("★ Favorites", "All")
@@ -424,6 +452,7 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
                 }
             }
         } catch (_: Exception) {}
+    }
 
     private fun tryNextStream(reason: String) {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
@@ -463,11 +492,6 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
             }
             vlcPlayer?.media = media; media.release(); vlcPlayer?.play()
         } catch (_: Exception) { tryNextStream("VLC Error") }
-    }
-
-    }
-    }
-    }
     }
 
     private fun getNowAndNext(ch: Channel): Triple<EpgEntry?, EpgEntry?, Int> {
@@ -510,38 +534,80 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
         try { exoPlayer?.stop() } catch (_: Exception) {}
         try { vlcPlayer?.stop() } catch (_: Exception) {}
     }
-    private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
+
+    private fun startWatchdog() {
+        cancelWatchdog()
+        watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }
+        uiHandler.postDelayed(watchdogRunnable!!, 6000)
+    }
+
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
 
     inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
-        override fun onBindViewHolder(holder: VH, position: Int) { val c = cats[position]; holder.tv.text = c; holder.itemView.setOnClickListener { applyFilter(c, etSearch.text.toString()) } }
+
+    private fun startWatchdog() {
+        cancelWatchdog()
+        watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }
+        uiHandler.postDelayed(watchdogRunnable!!, 6000)
+    }
+
+    private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
+
+    inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.tvCategoryName) }
+>        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false))
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val c = cats[position]
+            holder.tv.text = c
+            holder.itemView.setOnClickListener { applyFilter(c, etSearch.text.toString()) }
+        }
         override fun getItemCount() = cats.size
     }
 
     inner class ChannelAdapter(private val items: List<Channel>) : RecyclerView.Adapter<ChannelAdapter.VH>() {
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val tvNumber: TextView = v.findViewById(R.id.tvNumber); val ivLogo: ImageView = v.findViewById(R.id.ivLogo)
-            val tvName: TextView = v.findViewById(R.id.tvName); val tvServers: TextView = v.findViewById(R.id.tvServers)
-            val tvNowEpg: TextView = v.findViewById(R.id.tvNowEpg); val pbChannelEpg: ProgressBar = v.findViewById(R.id.pbChannelEpg)
+            val tvNumber: TextView = v.findViewById(R.id.tvNumber)
+            val ivLogo: ImageView = v.findViewById(R.id.ivLogo)
+            val tvName: TextView = v.findViewById(R.id.tvName)
+            val tvServers: TextView = v.findViewById(R.id.tvServers)
+            val tvNowEpg: TextView = v.findViewById(R.id.tvNowEpg)
+            val pbChannelEpg: ProgressBar = v.findViewById(R.id.pbChannelEpg)
         }
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val ch = items[position]; val isFav = getFavorites().contains(ch.name); val (nowEpg, _, pct) = getNowAndNext(ch)
-            holder.tvNumber.text = "${position + 1}"; holder.tvName.text = if (isFav) "★ ${ch.name}" else ch.name
-            holder.tvServers.text = "${ch.streams.size} srv"; holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
+            val ch = items[position]
+            val isFav = getFavorites().contains(ch.name)
+            val (nowEpg, _, pct) = getNowAndNext(ch)
+            holder.tvNumber.text = "${position + 1}"
+            holder.tvName.text = if (isFav) "★ ${ch.name}" else ch.name
+            holder.tvServers.text = "${ch.streams.size} srv"
+            holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
             holder.pbChannelEpg.progress = pct
             if (ch.logo.isNotBlank()) holder.ivLogo.load(ch.logo, lowRamImageLoader) else holder.ivLogo.setImageDrawable(null)
             holder.itemView.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) updateGuideHeader(ch) }
             holder.itemView.setOnClickListener {
-                if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) { guideOverlay.visibility = View.GONE; showOsdBanner("Live") }
-                else { currentChannelIndex = position; currentStreamIndex = 0; playCurrentStream() }
+                if (currentChannelIndex == position && guideOverlay.visibility == View.VISIBLE) {
+                    guideOverlay.visibility = View.GONE
+                    showOsdBanner("Live")
+                } else {
+                    currentChannelIndex = position
+                    currentStreamIndex = 0
+                    playCurrentStream()
+                }
             }
             holder.itemView.setOnLongClickListener { toggleFavorite(ch.name); true }
         }
         override fun getItemCount() = items.size
     }
 
-    override fun onDestroy() { super.onDestroy(); stopAllPlayback(); exoPlayer?.release(); vlcPlayer?.release(); libVLC?.release() }
+    override fun onDestroy() {
+        super.onDestroy()
+        stopAllPlayback()
+        exoPlayer?.release()
+        vlcPlayer?.release()
+        libVLC?.release()
+    }
 }

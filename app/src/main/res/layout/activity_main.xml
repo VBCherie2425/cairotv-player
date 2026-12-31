@@ -227,4 +227,42 @@
                 android:padding="4dp" />
         </LinearLayout>
     </LinearLayout>
+    <ImageView
+        android:id="@+id/ivGuideWatermark"
+        android:layout_width="340dp"
+        android:layout_height="150dp"
+        android:layout_gravity="center"
+        android:alpha="0.14"
+        android:scaleType="fitCenter"
+        android:src="@drawable/cairo_logo" />
+
+    <LinearLayout
+        android:id="@+id/welcomeOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F2090C12"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp">
+        <ImageView
+            android:layout_width="360dp"
+            android:layout_height="160dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/cairo_logo" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Welcome to CairoTV"
+            android:textColor="#F5C451"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Live TV • Movies • Series • Auto-Failover Player"
+            android:textColor="#94A3B8"
+            android:textSize="13sp" />
+    </LinearLayout>
 </FrameLayout>

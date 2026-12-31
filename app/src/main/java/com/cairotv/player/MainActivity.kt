@@ -179,6 +179,10 @@ class MainActivity : AppCompatActivity() {
                 applyFilter(selectedCategory, etSearch.text.toString()); true
             } else false
         }
+        findViewById<View>(R.id.welcomeOverlay)?.let { welcome ->
+            welcome.setOnClickListener { welcome.visibility = View.GONE }
+            uiHandler.postDelayed({ welcome.visibility = View.GONE }, 2500L)
+        }
         initEngines()
         loadSavedPlaylistsFromDisk()
         startVodProgressTicker()

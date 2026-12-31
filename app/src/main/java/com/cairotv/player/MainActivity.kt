@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
     private var currentChannelIndex = -1
     private var currentStreamIndex = 0
     private var engineMode = 0
-    private var activeMediaTab = "LIVE"
+    private var currentMediaType = "LIVE"
     private var selectedCategory = "All"
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -191,8 +191,35 @@ class MainActivity : AppCompatActivity() {
         startVodProgressTicker()
     }
 
+
+    private fun togglePlayPause() {
+        val p = exoPlayer ?: return
+        if (p.isPlaying) { p.pause(); btnPlayPause.text = "Play" } else { p.play(); btnPlayPause.text = "Pause" }
+    }
+
+    private fun seekToPercent(pct: Int) {
+        val p = exoPlayer ?: return
+        val dur = p.duration
+        if (dur > 0L) p.seekTo((dur * pct) / 100L)
+    }
+
+    private fun startVodProgressTicker() {
+        uiHandler.postDelayed(object : Runnable {
+            override fun run() {
+                val ch = visibleChannels.getOrNull(currentChannelIndex)
+                if (ch != null && ch.mediaType != "LIVE" && bottomOsd.visibility == View.VISIBLE) {
+                    val dur = exoPlayer?.duration?.coerceAtLeast(1L) ?: 1L
+                    val pos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    seekVod.progress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
+                    tvVodTime.text = "${formatDurationMs(pos)} / ${formatDurationMs(dur)}"
+                }
+                uiHandler.postDelayed(this, 1000L)
+            }
+        }, 1000L)
+    }
+
     private fun switchTab(tab: String) {
-        activeMediaTab = tab
+        currentMediaType = tab
         selectedCategory = "All"
         refreshCategoriesAndList()
     }
@@ -410,16 +437,7 @@ class MainActivity : AppCompatActivity() {
         return try {
             val clean = s.trim()
             if (clean.length >= 20) SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(clean)?.time?.div(1000L) ?: 0L
-
-           stream.close()
-        } catch (_: Exception) {}
-    }
-
-    private fun parseXmlTime(s: String): Long {
-        return try {
-            val clean = s.trim()
-            if (clean.length >= 20) SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(clean)?.time?.div(1000L) ?: 0L
->            else if (clean.length >= 14) SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(clean.substring(0, 14))?.time?.div(1000L) ?: 0L
+            else if (clean.length >= 14) SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(clean.substring(0, 14))?.time?.div(1000L) ?: 0L
             else 0L
         } catch (_: Exception) { 0L }
     }
@@ -751,4 +769,5 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() { saveVodProgress(); super.onDestroy(); stopAllPlayback(); exoPlayer?.release(); vlcPlayer?.release(); libVLC?.release() }
+}
 }

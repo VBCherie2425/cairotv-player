@@ -465,6 +465,11 @@ cat << 'EOF' >> /opt/iptv-app/app/src/main/java/com/cairotv/player/MainActivity.
         } catch (_: Exception) { tryNextStream("VLC Error") }
     }
 
+    }
+    }
+    }
+    }
+
     private fun getNowAndNext(ch: Channel): Triple<EpgEntry?, EpgEntry?, Int> {
         val entries = epgMap[ch.epgId.ifBlank { ch.name }.lowercase(Locale.ROOT)] ?: return Triple(null, null, 0)
         val now = System.currentTimeMillis() / 1000L

@@ -90,7 +90,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvVodTime: TextView
     private lateinit var pbOsd: ProgressBar
     private lateinit var seekVod: SeekBar
-    private lateinit var btnSwitchEngine: Button
     private lateinit var btnPlayPause: Button
 
     private var exoPlayer: ExoPlayer? = null
@@ -141,7 +140,6 @@ class MainActivity : AppCompatActivity() {
         tvVodTime = findViewById(R.id.tvVodTime)
         pbOsd = findViewById(R.id.pbOsd)
         seekVod = findViewById(R.id.seekVod)
-        btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
         btnPlayPause = findViewById(R.id.btnPlayPause)
 
         exoPlayerView.useController = false
@@ -160,19 +158,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.tabLive).setOnClickListener { switchTab("LIVE") }
         findViewById<Button>(R.id.tabMovies).setOnClickListener { switchTab("MOVIE") }
         findViewById<Button>(R.id.tabSeries).setOnClickListener { switchTab("SERIES") }
-        findViewById<Button>(R.id.btnAddPlaylist).setOnClickListener { showAddPlaylistDialog() }
-        findViewById<Button>(R.id.btnTracks).setOnClickListener { showTrackPickerDialog() }
-        findViewById<Button>(R.id.btnNextBackup).setOnClickListener { tryNextStream("Manual switch") }
-        findViewById<Button>(R.id.btnPip).setOnClickListener { enterPipMode() }
-        findViewById<Button>(R.id.btnHideGuide).setOnClickListener {
-            guideOverlay.visibility = View.GONE
-            showOsdBanner("Live")
-        }
-        btnSwitchEngine.setOnClickListener {
-            engineMode = (engineMode + 1) % 3
-            btnSwitchEngine.text = when (engineMode) { 1 -> "Exo"; 2 -> "VLC"; else -> "Auto" }
-            playCurrentStream()
-        }
+        findViewById<Button>(R.id.btnSettings).setOnClickListener { showSettingsMenu() }
         btnPlayPause.setOnClickListener { togglePlayPause() }
         seekVod.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -248,6 +234,49 @@ class MainActivity : AppCompatActivity() {
         } else {
             guideOverlay.visibility = View.VISIBLE
         }
+    }
+
+
+    private fun showSettingsMenu() {
+        val engineLabel = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto (Exo + VLC)" }
+        val options = arrayOf(
+            "Playlists & Sources (M3U / Xtream / File)",
+            "Player Engine: $engineLabel",
+            "Switch Backup Server",
+            "Audio & Subtitle Tracks",
+            "Picture-in-Picture (PiP)",
+            "Fullscreen Watch Mode",
+            "Clear All Playlists & Cache"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("CairoTV Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAddPlaylistDialog()
+                    1 -> {
+                        engineMode = (engineMode + 1) % 3
+                        val nextName = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto" }
+                        Toast.makeText(this, "Engine switched to: $nextName", Toast.LENGTH_SHORT).show()
+                        playCurrentStream()
+                    }
+                    2 -> tryNextStream("Manual switch")
+                    3 -> showTrackPickerDialog()
+                    4 -> enterPipMode()
+                    5 -> {
+                        guideOverlay.visibility = View.GONE
+                        showOsdBanner("Live")
+                    }
+                    6 -> {
+                        masterChannels.clear()
+                        epgMap.clear()
+                        File(filesDir, "channels_cache.json").delete()
+                        refreshCategoriesAndList()
+                        Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showAddPlaylistDialog() {

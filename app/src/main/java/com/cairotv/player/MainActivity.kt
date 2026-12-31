@@ -616,7 +616,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { tryNextStream("VLC Error") }
     }
 
-    }
     private fun showTrackPickerDialog() {
         val player = exoPlayer ?: return
         val groups = player.currentTracks.groups

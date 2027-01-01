@@ -659,7 +659,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun addStreamToChannel(name: String, cat: String, logo: String, epgId: String, url: String, ua: String, drm: String, forcedType: String = "AUTO") {
         val key = name.lowercase(Locale.ROOT).trim()
-        val mType = classifyMediaType(name, cat, url)
+        val mType = if (forcedType != "AUTO") forcedType else classifyMediaType(name, cat, url)
         val existing = masterChannels[key]
         if (existing != null) {
             if (existing.logo.isBlank() && logo.isNotBlank()) existing.logo = logo

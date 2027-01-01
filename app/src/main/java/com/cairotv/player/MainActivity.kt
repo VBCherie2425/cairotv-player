@@ -3,6 +3,7 @@ package com.cairotv.player
 import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -383,6 +384,7 @@ class MainActivity : AppCompatActivity() {
             "Audio & Subtitle Tracks",
             "Picture-in-Picture (PiP)",
             "Fullscreen Watch Mode",
+            "Check for App Update (Download Latest APK)",
             "Clear All Playlists & Cache"
         )
         AlertDialog.Builder(this)
@@ -428,6 +430,10 @@ class MainActivity : AppCompatActivity() {
                         showOsdBanner("Live")
                     }
                     12 -> {
+                        val apkUrl = "http://23.95.75"
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                    }
+                    13 -> {
                         val clearAction: () -> Unit = {
                             masterChannels.clear()
                             epgMap.clear()
@@ -446,25 +452,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAddPlaylistDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_add_playlist, null)
-        val etM3u = view.findViewById<EditText>(R.id.etM3uUrl)
+        val etLive = view.findViewById<EditText>(R.id.etLiveUrl)
+        val etMovies = view.findViewById<EditText>(R.id.etMoviesUrl)
+        val etSeries = view.findViewById<EditText>(R.id.etSeriesUrl)
         val etEpg = view.findViewById<EditText>(R.id.etEpgUrl)
         val etHost = view.findViewById<EditText>(R.id.etXtreamHost)
         val etUser = view.findViewById<EditText>(R.id.etXtreamUser)
         val etPass = view.findViewById<EditText>(R.id.etXtreamPass)
 
+        etLive.setText(prefs().getString("url_live", ""))
+        etMovies.setText(prefs().getString("url_movies", ""))
+        etSeries.setText(prefs().getString("url_series", ""))
+        etEpg.setText(prefs().getString("url_epg", ""))
+
         val dialog = AlertDialog.Builder(this)
             .setView(view)
             .setPositiveButton("Import & Merge") { _, _ ->
-                val rawUrl = etM3u.text.toString().trim()
+                val liveUrl = etLive.text.toString().trim()
+                val moviesUrl = etMovies.text.toString().trim()
+                val seriesUrl = etSeries.text.toString().trim()
                 val epgUrl = etEpg.text.toString().trim()
                 val host = etHost.text.toString().trim().trimEnd('/')
                 val user = etUser.text.toString().trim()
                 val pass = etPass.text.toString().trim()
+
+                prefs().edit()
+                    .putString("url_live", liveUrl)
+                    .putString("url_movies", moviesUrl)
+                    .putString("url_series", seriesUrl)
+                    .putString("url_epg", epgUrl)
+                    .apply()
+
                 if (host.isNotEmpty() && user.isNotEmpty()) {
-                    importFromUrl("$host/get.php?username=$user&password=$pass&type=m3u_plus&output=ts",
-                        epgUrl.ifEmpty { "$host/xmltv.php?username=$user&password=$pass" })
-                } else if (rawUrl.isNotEmpty()) {
-                    importFromUrl(rawUrl, epgUrl)
+                    val xLive = "$host/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
+                    val xEpg = epgUrl.ifEmpty { "$host/xmltv.php?username=$user&password=$pass" }
+                    prefs().edit().putString("url_live", xLive).putString("url_epg", xEpg).apply()
+                    importTypedSources(listOf("LIVE" to xLive), xEpg)
+                } else {
+                    val list = mutableListOf<Pair<String, String>>()
+                    if (liveUrl.isNotEmpty()) list.add("LIVE" to liveUrl)
+                    if (moviesUrl.isNotEmpty()) list.add("MOVIE" to moviesUrl)
+                    if (seriesUrl.isNotEmpty()) list.add("SERIES" to seriesUrl)
+                    if (list.isNotEmpty() || epgUrl.isNotEmpty()) {
+                        importTypedSources(list, epgUrl)
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -475,11 +506,41 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<Button>(R.id.btnClearAll).setOnClickListener {
             masterChannels.clear(); epgMap.clear()
+            prefs().edit().remove("url_live").remove("url_movies").remove("url_series").remove("url_epg").remove("saved_sources").apply()
             File(filesDir, "channels_cache.json").delete()
             refreshCategoriesAndList(); dialog.dismiss()
             Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
         }
         dialog.show()
+    }
+
+    private fun importTypedSources(sources: List<Pair<String, String>>, epgUrl: String) {
+        tvGuideEpgDetail.text = "Importing playlists & EPG..."
+        lifecycleScope.launch(Dispatchers.IO) {
+            for ((mediaType, url) in sources) {
+                try {
+                    val lower = url.lowercase(Locale.ROOT)
+                    if (lower.contains("youtube.com") || lower.contains("youtu.be") || lower.startsWith("rtmp") || lower.startsWith("rtsp") || lower.contains(".mpd") || lower.contains(".ts")) {
+                        val name = Uri.parse(url).lastPathSegment ?: "Direct Stream"
+                        addStreamToChannel(name, "Direct Streams", "", "", url, "", "", mediaType)
+                    } else {
+                        val conn = URL(url).openConnection() as HttpURLConnection
+                        conn.setRequestProperty("User-Agent", "VLC/3.0.18 LibVLC/3.0.18")
+                        conn.connectTimeout = 10000; conn.readTimeout = 15000
+                        conn.inputStream.use { parseM3UStream(it, mediaType) }
+                    }
+                } catch (_: Exception) {}
+            }
+            saveChannelsToDisk()
+            if (epgUrl.isNotEmpty()) {
+                withContext(Dispatchers.Main) { tvGuideEpgDetail.text = "Loading XMLTV EPG guide..." }
+                parseXmltvFromUrl(epgUrl)
+            }
+            withContext(Dispatchers.Main) {
+                refreshCategoriesAndList()
+                tvGuideEpgDetail.text = "Loaded ${masterChannels.size} items across Live, Movies & Series"
+            }
+        }
     }
 
     private fun detectFormat(u: String): String {
@@ -552,7 +613,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun parseM3UStream(input: InputStream) {
+    private fun parseM3UStream(input: InputStream, forcedType: String = "AUTO") {
         val reader = BufferedReader(InputStreamReader(input))
         val reLogo = Regex("""tvg-logo="([^"]*)"""")
         val reGroup = Regex("""group-title="([^"]*)"""")
@@ -576,7 +637,7 @@ class MainActivity : AppCompatActivity() {
                     val cleanUrl = line.split(" ")[0].trim()
                     if (cleanUrl.isNotEmpty()) {
                         val finalName = curName.ifBlank { "Channel ${masterChannels.size + 1}" }
-                        addStreamToChannel(finalName, curCat, curLogo, curEpg, cleanUrl, curUA, curDRM)
+                        addStreamToChannel(finalName, curCat, curLogo, curEpg, cleanUrl, curUA, curDRM, forcedType)
                         curUA = ""; curDRM = ""
                     }
                 }
@@ -584,7 +645,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addStreamToChannel(name: String, cat: String, logo: String, epgId: String, url: String, ua: String, drm: String) {
+
+    private fun inferMediaType(name: String, cat: String, url: String): String {
+        val c = cat.lowercase(Locale.ROOT)
+        val u = url.lowercase(Locale.ROOT)
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            c.contains("series") || u.contains("/series/") || Regex("s\d{1,2}e\d{1,2}").containsMatchIn(n) -> "SERIES"
+            c.contains("movie") || c.contains("vod") || u.contains("/movie/") || u.endsWith(".mp4") || u.endsWith(".mkv") -> "MOVIE"
+            else -> "LIVE"
+        }
+    }
+
+    private fun addStreamToChannel(name: String, cat: String, logo: String, epgId: String, url: String, ua: String, drm: String, forcedType: String = "AUTO") {
         val key = name.lowercase(Locale.ROOT).trim()
         val mType = classifyMediaType(name, cat, url)
         val existing = masterChannels[key]
@@ -662,31 +735,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun autoRefreshSavedSources() {
         if (!prefs().getBoolean("auto_update_start", true)) return
-        val raw = prefs().getString("saved_sources", "[]") ?: "[]"
-
-        val arr = try { JSONArray(raw) } catch (_: Exception) { return }
-        if (arr.length() == 0) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val m3u = o.optString("m3u")
-                val epg = o.optString("epg")
-                try {
-                    if (m3u.isNotEmpty() && !m3u.startsWith("rtmp") && !m3u.startsWith("rtsp")) {
-                        val conn = URL(m3u).openConnection() as HttpURLConnection
-                        conn.setRequestProperty("User-Agent", "VLC/3.0.18 LibVLC/3.0.18")
-                        conn.connectTimeout = 10000; conn.readTimeout = 15000
-                        conn.inputStream.use { parseM3UStream(it) }
-                    }
-                    if (epg.isNotEmpty()) parseXmltvFromUrl(epg)
-                } catch (_: Exception) {}
-            }
-            saveChannelsToDisk()
-            withContext(Dispatchers.Main) {
-                refreshCategoriesAndList()
-                resumeLastWatchedChannel()
-                autoRefreshSavedSources()
-            }
+        val list = mutableListOf<Pair<String, String>>()
+        prefs().getString("url_live", "")?.takeIf { it.isNotEmpty() }?.let { list.add("LIVE" to it) }
+        prefs().getString("url_movies", "")?.takeIf { it.isNotEmpty() }?.let { list.add("MOVIE" to it) }
+        prefs().getString("url_series", "")?.takeIf { it.isNotEmpty() }?.let { list.add("SERIES" to it) }
+        val epg = prefs().getString("url_epg", "") ?: ""
+        if (list.isNotEmpty() || epg.isNotEmpty()) {
+            importTypedSources(list, epg)
         }
     }
 
@@ -1145,6 +1200,16 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (currentChannelIndex < 0 && masterChannels.isNotEmpty()) {
             resumeLastWatchedChannel()
+        }
+    }
+
+
+    override fun onStop() {
+        super.onStop()
+        val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInPictureInPictureMode else false
+        if (!inPip) {
+            saveVodProgress()
+            stopAllPlayback()
         }
     }
 

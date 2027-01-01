@@ -8,37 +8,67 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Add Playlist (Auto Load-Balanced)"
+            android:text="Playlists &amp; Sources (Auto Load-Balanced)"
             android:textColor="#FFFFFF"
             android:textSize="17sp"
             android:textStyle="bold" />
+
         <EditText
-            android:id="@+id/etM3uUrl"
+            android:id="@+id/etLiveUrl"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="42dp"
             android:layout_marginTop="10dp"
             android:background="#1E2536"
-            android:hint="M3U / M3U8 / TS / MPD / RTMP / RTSP URL"
+            android:hint="LIVE TV M3U / Stream URL"
             android:inputType="textUri"
             android:paddingHorizontal="10dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
             android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etMoviesUrl"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:background="#1E2536"
+            android:hint="MOVIES (VOD) M3U URL"
+            android:inputType="textUri"
+            android:paddingHorizontal="10dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#64748B"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etSeriesUrl"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:background="#1E2536"
+            android:hint="SERIES M3U URL"
+            android:inputType="textUri"
+            android:paddingHorizontal="10dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#64748B"
+            android:textSize="13sp" />
+
         <EditText
             android:id="@+id/etEpgUrl"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="42dp"
             android:layout_marginTop="6dp"
             android:background="#1E2536"
-            android:hint="Optional XMLTV EPG URL (.xml or .xml.gz)"
+            android:hint="XMLTV EPG URL (.xml or .xml.gz)"
             android:inputType="textUri"
             android:paddingHorizontal="10dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
             android:textSize="13sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -47,6 +77,7 @@
             android:textColor="#60A5FA"
             android:textSize="13sp"
             android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etXtreamHost"
             android:layout_width="match_parent"
@@ -59,6 +90,7 @@
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
             android:textSize="13sp" />
+
         <EditText
             android:id="@+id/etXtreamUser"
             android:layout_width="match_parent"
@@ -71,6 +103,7 @@
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
             android:textSize="13sp" />
+
         <EditText
             android:id="@+id/etXtreamPass"
             android:layout_width="match_parent"
@@ -83,6 +116,7 @@
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
             android:textSize="13sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

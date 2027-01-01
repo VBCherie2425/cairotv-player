@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.OnBackPressedCallback
 import android.text.InputType
 import android.os.Handler
@@ -413,6 +414,7 @@ class MainActivity : AppCompatActivity() {
             "Auto-Start App on Boot: ${if (bootOn) "ON" else "OFF"}",
             "Wake & Play Last Channel: ${if (lastChOn) "ON" else "OFF"}",
             "Auto-Update Playlist & EPG on Start: ${if (autoUpdOn) "ON" else "OFF"}",
+            "Show Local Time & Date: ${if (p.getBoolean("show_local_clock", true)) "ON" else "OFF"}",
             "Security & Parental Controls (PIN)",
             "Player Engine: $engineLabel",
             "Switch Backup Server",
@@ -422,7 +424,7 @@ class MainActivity : AppCompatActivity() {
             "Picture-in-Picture (PiP)",
             "Fullscreen Watch Mode",
             "App Version: v${packageManager.getPackageInfo(packageName, 0).versionName}  •  Check for Updates",
-            "Clear All Playlists & Cache"
+            "Clear All Cache"
         )
         AlertDialog.Builder(this)
             .setTitle("CairoTV Settings (v${packageManager.getPackageInfo(packageName, 0).versionName})")
@@ -430,9 +432,17 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> if (hasMasterPin()) requirePin("Enter PIN to Access Playlist & EPG URLs") { showAddPlaylistDialog() } else showAddPlaylistDialog()
                     1 -> {
-                        p.edit().putBoolean("auto_start_boot", !bootOn).apply()
-                        Toast.makeText(this, "Auto-Start on Boot: ${if (!bootOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                        showSettingsMenu()
+                        val nextBoot = !bootOn
+                        p.edit().putBoolean("auto_start_boot", nextBoot).apply()
+                        if (nextBoot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                            Toast.makeText(this, "Allow 'Display over other apps' so CairoTV can auto-start on boot", Toast.LENGTH_LONG).show()
+                            try {
+                                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                            } catch (_: Exception) {}
+                        } else {
+                            Toast.makeText(this, "Auto-Start on Boot: ${if (nextBoot) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                            showSettingsMenu()
+                        }
                     }
                     2 -> {
                         p.edit().putBoolean("auto_last_channel", !lastChOn).apply()
@@ -444,39 +454,45 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Auto-Update on Start: ${if (!autoUpdOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
                         showSettingsMenu()
                     }
-                    4 -> requirePin("Security & Parental Controls") { showSecurityMenu() }
-                    5 -> {
+                    4 -> {
+                        val nextClock = !p.getBoolean("show_local_clock", true)
+                        p.edit().putBoolean("show_local_clock", nextClock).apply()
+                        applyClockVisibility()
+                        Toast.makeText(this, "Show Local Time & Date: ${if (nextClock) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                        showSettingsMenu()
+                    }
+                    5 -> requirePin("Security & Parental Controls") { showSecurityMenu() }
+                    6 -> {
                         engineMode = (engineMode + 1) % 3
                         val nextName = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto" }
                         Toast.makeText(this, "Engine switched to: $nextName", Toast.LENGTH_SHORT).show()
                         playCurrentStream()
                     }
-                    6 -> tryNextStream("Manual switch")
-                    7 -> { toggleClosedCaptions(); showSettingsMenu() }
-                    8 -> {
+                    7 -> tryNextStream("Manual switch")
+                    8 -> { toggleClosedCaptions(); showSettingsMenu() }
+                    9 -> {
                         val nextCursor = !p.getBoolean("cursor_mode", false)
                         p.edit().putBoolean("cursor_mode", nextCursor).apply()
                         applyControlMode()
                         Toast.makeText(this, "Control Mode: ${if (nextCursor) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}", Toast.LENGTH_SHORT).show()
                         showSettingsMenu()
                     }
-                    9 -> showTrackPickerDialog()
-                    10 -> enterPipMode()
-                    11 -> {
+                    10 -> showTrackPickerDialog()
+                    11 -> enterPipMode()
+                    12 -> {
                         guideOverlay.visibility = View.GONE
                         showOsdBanner("Live")
                     }
-                    12 -> checkForAppUpdates()
-                    13 -> {
-                        val clearAction: () -> Unit = {
-                            masterChannels.clear()
-                            epgMap.clear()
-                            p.edit().remove("saved_sources").remove("last_channel_name").apply()
-                            File(filesDir, "channels_cache.json").delete()
-                            refreshCategoriesAndList()
-                            Toast.makeText(this, "All playlists cleared", Toast.LENGTH_SHORT).show()
-                        }
-                        if (hasMasterPin()) requirePin("Enter PIN to Clear Playlists", clearAction) else clearAction()
+                    13 -> checkForAppUpdates()
+                    14 -> {
+                        stopAllPlayback()
+                        masterChannels.clear()
+                        epgMap.clear()
+                        File(filesDir, "channels_cache.json").delete()
+                        lowRamImageLoader.memoryCache?.clear()
+                        refreshCategoriesAndList()
+                        Toast.makeText(this, "Cache cleared — reloading saved playlists...", Toast.LENGTH_SHORT).show()
+                        autoRefreshSavedSources()
                     }
                 }
             }
@@ -785,12 +801,14 @@ class MainActivity : AppCompatActivity() {
         if (lastName.isEmpty()) return
         val lastType = prefs().getString("last_media_type", "LIVE") ?: "LIVE"
         currentMediaType = lastType
+        selectedCategory = "All"
         refreshCategoriesAndList()
-        val idx = visibleChannels.indexOfFirst { it.name.equals(lastName, ignoreCase = true) }
+        val idx = visibleChannels.indexOfFirst { it.name.trim().equals(lastName.trim(), ignoreCase = true) }
         if (idx >= 0) {
             currentChannelIndex = idx
             currentStreamIndex = 0
             guideOverlay.visibility = View.GONE
+            findViewById<View>(R.id.welcomeOverlay)?.visibility = View.GONE
             playCurrentStream()
         }
     }
@@ -1138,11 +1156,18 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.virtualCursorPad)?.visibility = if (cursorMode) View.VISIBLE else View.GONE
     }
 
+    private fun applyClockVisibility() {
+        val showClock = prefs().getBoolean("show_local_clock", true)
+        findViewById<View>(R.id.tvLiveClock)?.visibility = if (showClock) View.VISIBLE else View.GONE
+    }
+
     private fun startLiveClockTicker() {
         val tvClock = findViewById<TextView>(R.id.tvLiveClock)
-        val fmt = SimpleDateFormat("EEE, MMM d • hh:mm:ss a", Locale.getDefault())
+        applyClockVisibility()
         uiHandler.post(object : Runnable {
             override fun run() {
+                val fmt = SimpleDateFormat("EEE, MMM d, yyyy • hh:mm:ss a", Locale.getDefault())
+                fmt.timeZone = TimeZone.getDefault()
                 tvClock?.text = fmt.format(Date())
                 uiHandler.postDelayed(this, 1000L)
             }
@@ -1190,7 +1215,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateGuideHeader(ch: Channel) {
         tvGuideTitle.text = ch.name
         val (nowEpg, nextEpg, _) = getNowAndNext(ch)
-        val nowStr = if (nowEpg != null) "NOW (${formatTime(nowEpg.start)}-${formatTime(nowEpg.stop)}): ${nowEpg.title}" else "${ch.category} • ${ch.streams.size} server(s)"
+        val nowStr = if (nowEpg != null) "NOW (${formatTime(nowEpg.start)}-${formatTime(nowEpg.stop)}): ${nowEpg.title}" else ch.category
         tvGuideEpgDetail.text = if (nextEpg != null) "$nowStr  |  NEXT: ${nextEpg.title}" else nowStr
     }
 
@@ -1199,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
         val stream = ch.streams.getOrNull(currentStreamIndex)
         val (nowEpg, nextEpg, pct) = getNowAndNext(ch)
         tvOsdChannel.text = "${currentChannelIndex + 1}. ${ch.name}"
-        tvOsdServer.text = "Server ${currentStreamIndex + 1}/${ch.streams.size} [${stream?.format?.uppercase() ?: ""}] • $engineLabel"
+        tvOsdServer.visibility = View.GONE
         tvOsdNow.text = if (nowEpg != null) "NOW: ${nowEpg.title} (${formatTime(nowEpg.start)} - ${formatTime(nowEpg.stop)})" else ch.category
         tvOsdNext.text = if (nextEpg != null) "NEXT: ${nextEpg.title}" else ""
         pbOsd.progress = pct
@@ -1247,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val ch = items[position]; val isFav = getFavorites().contains(ch.name); val (nowEpg, _, pct) = getNowAndNext(ch)
             holder.tvNumber.text = "${position + 1}"; holder.tvName.text = if (isFav) "★ ${ch.name}" else ch.name
-            holder.tvServers.text = "${ch.streams.size} srv"; holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
+            holder.tvServers.visibility = View.GONE; holder.tvNowEpg.text = if (nowEpg != null) "${formatTime(nowEpg.start)} ${nowEpg.title}" else ch.category
             holder.pbChannelEpg.progress = pct
             if (ch.logo.isNotBlank()) holder.ivLogo.load(ch.logo, lowRamImageLoader) else holder.ivLogo.setImageDrawable(null)
             holder.itemView.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) updateGuideHeader(ch) }

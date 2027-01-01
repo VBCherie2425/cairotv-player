@@ -667,36 +667,41 @@ class MainActivity : AppCompatActivity() {
 
     private fun parseM3UStream(input: InputStream, forcedType: String = "AUTO") {
         val reader = BufferedReader(InputStreamReader(input))
+        var curName = ""
+        var curLogo = ""
+        var curCat = "General"
+        var curEpg = ""
+        var curUA = ""
+        var curDRM = ""
         val reLogo = Regex("""tvg-logo="([^"]*)"""")
         val reGroup = Regex("""group-title="([^"]*)"""")
-        val reId = Regex("""tvg-id="([^"]*)"""")
-        var curName = ""; var curLogo = ""; var curCat = "General"; var curEpg = ""; var curUA = ""; var curDRM = ""
+        val reId = Regex("""(?:tvg-id|channel-id)="([^"]*)"""")
 
         reader.forEachLine { raw ->
             val line = raw.trim()
-            if (line.isEmpty()) return@forEachLine
+            if (line.isEmpty() || line.startsWith("#EXTM3U")) return@forEachLine
             when {
                 line.startsWith("#EXTINF:") -> {
                     curLogo = reLogo.find(line)?.groupValues?.get(1) ?: ""
-                    curCat = reGroup.find(line)?.groupValues?.get(1)?.ifBlank { "General" } ?: "General"
+                    curCat = reGroup.find(line)?.groupValues?.get(1)?.takeIf { it.isNotBlank() } ?: "General"
                     curEpg = reId.find(line)?.groupValues?.get(1) ?: ""
-                    val comma = line.lastIndexOf(',')
-                    if (comma != -1 && comma + 1 < line.length) curName = line.substring(comma + 1).trim()
+                    val commaIdx = line.lastIndexOf(',')
+                    curName = if (commaIdx != -1 && commaIdx < line.length - 1) line.substring(commaIdx + 1).trim() else ""
                 }
-                line.startsWith("#EXTVLCOPT:http-user-agent=") -> curUA = line.removePrefix("#EXTVLCOPT:http-user-agent=")
-                line.startsWith("#KODIPROP:inputstream.adaptive.license_key=") -> curDRM = line.removePrefix("#KODIPROP:inputstream.adaptive.license_key=")
+                line.startsWith("#EXTVLCOPT:http-user-agent=") -> curUA = line.substringAfter("=")
+                line.startsWith("#KODIPROP:inputstream.adaptive.license_key=") -> curDRM = line.substringAfter("=")
                 !line.startsWith("#") -> {
-                    val cleanUrl = line.split(" ")[0].trim()
-                    if (cleanUrl.isNotEmpty()) {
+                    val cleanUrl = line.split(Regex("\\s+"))[0].trim()
+                    if (cleanUrl.contains("://")) {
                         val finalName = curName.ifBlank { "Channel ${masterChannels.size + 1}" }
                         addStreamToChannel(finalName, curCat, curLogo, curEpg, cleanUrl, curUA, curDRM, forcedType)
-                        curUA = ""; curDRM = ""
+                        curUA = ""
+                        curDRM = ""
                     }
                 }
             }
         }
     }
-
 
     private fun inferMediaType(name: String, cat: String, url: String): String {
         val c = cat.lowercase(Locale.ROOT)

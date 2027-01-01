@@ -11,8 +11,17 @@ android {
         applicationId = "com.cairotv.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.5"
+        versionCode = 8
+        versionName = "2.6"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("cairotv.jks")
+            storePassword = "cairotv2025"
+            keyAlias = "cairotv"
+            keyPassword = "cairotv2025"
+        }
     }
 
     buildTypes {

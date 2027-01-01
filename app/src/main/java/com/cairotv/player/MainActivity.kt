@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.FileProvider
 import android.provider.Settings
 import androidx.activity.OnBackPressedCallback
 import android.text.InputType
@@ -366,7 +367,7 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun checkForAppUpdates() {
-        val currentVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1" } catch (_: Exception) { "2.1" }
+        val currentVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.6" } catch (_: Exception) { "2.6" }
         val apiUrl = "https://github.com" + "/repos/VBCherie2425/cairotv-player/releases/latest"
         val apkUrl = "https://github.com" + "/VBCherie2425/cairotv-player" + "/releases/latest/download/CairoTV.apk"
 
@@ -385,18 +386,50 @@ class MainActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 val msg = if (publishedAt.isNotEmpty()) {
-                    "Installed: v$currentVer\nAvailable: $releaseName ($publishedAt)\n\nDownload and install the latest CairoTV.apk now?"
+                    "Installed: v$currentVer\nAvailable: $releaseName ($publishedAt)\n\nDownload and install the update now?"
                 } else {
-                    "Installed: v$currentVer\n\nDownload the latest CairoTV.apk release now?"
+                    "Installed: v$currentVer\n\nDownload and install the latest CairoTV.apk now?"
                 }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("CairoTV Software Update")
                     .setMessage(msg)
                     .setPositiveButton("Download & Install") { _, _ ->
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                        downloadAndInstallApk(apkUrl)
                     }
                     .setNegativeButton("Later", null)
                     .show()
+            }
+        }
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String) {
+        Toast.makeText(this, "Downloading update in background...", Toast.LENGTH_LONG).show()
+        tvGuideEpgDetail.text = "Downloading CairoTV update..."
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val outFile = File(cacheDir, "CairoTV-update.apk")
+                if (outFile.exists()) outFile.delete()
+                val conn = URL(apkUrl).openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                conn.inputStream.use { input ->
+                    outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                withContext(Dispatchers.Main) {
+                    tvGuideEpgDetail.text = "Launching installer..."
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", outFile)
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(installIntent)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    tvGuideEpgDetail.text = "Direct download failed, opening browser..."
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                }
             }
         }
     }
@@ -406,99 +439,110 @@ class MainActivity : AppCompatActivity() {
         val bootOn = p.getBoolean("auto_start_boot", false)
         val lastChOn = p.getBoolean("auto_last_channel", true)
         val autoUpdOn = p.getBoolean("auto_update_start", true)
-        val lockLists = p.getBoolean("lock_playlists", false)
+        val showClock = p.getBoolean("show_local_clock", true)
+        val showPad = p.getBoolean("show_number_pad", false)
+        val ccOn = p.getBoolean("closed_captions", true)
+        val cursorOn = p.getBoolean("cursor_mode", false)
         val engineLabel = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto (Exo + VLC)" }
+        val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.6" } catch (_: Exception) { "2.6" }
 
-        val options = arrayOf(
-            "Playlists & Sources (M3U / Xtream / File)",
-            "Auto-Start App on Boot: ${if (bootOn) "ON" else "OFF"}",
-            "Wake & Play Last Channel: ${if (lastChOn) "ON" else "OFF"}",
-            "Auto-Update Playlist & EPG on Start: ${if (autoUpdOn) "ON" else "OFF"}",
-            "Show Local Time & Date: ${if (p.getBoolean("show_local_clock", true)) "ON" else "OFF"}",
-            "Set Local Timezone",
-            "On-Screen 0-9 Channel Keypad: ${if (p.getBoolean("show_number_pad", false)) "ON" else "OFF"}",
-            "Security & Parental Controls (PIN)",
-            "Player Engine: $engineLabel",
-            "Switch Backup Server",
-            "Closed Captions (CC): ${if (p.getBoolean("closed_captions", true)) "ON" else "OFF"}",
-            "Control Mode: ${if (p.getBoolean("cursor_mode", false)) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}",
-            "Audio & Subtitle Tracks",
-            "Picture-in-Picture (PiP)",
-            "Fullscreen Watch Mode",
-            "App Version: v${packageManager.getPackageInfo(packageName, 0).versionName}  •  Check for Updates",
-            "Clear All Cache"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("CairoTV Settings (v${packageManager.getPackageInfo(packageName, 0).versionName})")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> if (hasMasterPin()) requirePin("Enter PIN to Access Playlist & EPG URLs") { showAddPlaylistDialog() } else showAddPlaylistDialog()
-                    1 -> {
-                        val nextBoot = !bootOn
-                        p.edit().putBoolean("auto_start_boot", nextBoot).apply()
-                        if (nextBoot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                            Toast.makeText(this, "Allow 'Display over other apps' so CairoTV can auto-start on boot", Toast.LENGTH_LONG).show()
-                            try {
-                                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                            } catch (_: Exception) {}
-                        } else {
-                            Toast.makeText(this, "Auto-Start on Boot: ${if (nextBoot) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                            showSettingsMenu()
-                        }
-                    }
-                    2 -> {
-                        p.edit().putBoolean("auto_last_channel", !lastChOn).apply()
-                        Toast.makeText(this, "Wake & Play Last Channel: ${if (!lastChOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                        showSettingsMenu()
-                    }
-                    3 -> {
-                        p.edit().putBoolean("auto_update_start", !autoUpdOn).apply()
-                        Toast.makeText(this, "Auto-Update on Start: ${if (!autoUpdOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                        showSettingsMenu()
-                    }
-                    4 -> {
-                        val nextClock = !p.getBoolean("show_local_clock", true)
-                        p.edit().putBoolean("show_local_clock", nextClock).apply()
-                        applyClockVisibility()
-                        Toast.makeText(this, "Show Local Time & Date: ${if (nextClock) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                        showSettingsMenu()
-                    }
-                    5 -> requirePin("Security & Parental Controls") { showSecurityMenu() }
-                    6 -> {
-                        engineMode = (engineMode + 1) % 3
-                        val nextName = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto" }
-                        Toast.makeText(this, "Engine switched to: $nextName", Toast.LENGTH_SHORT).show()
-                        playCurrentStream()
-                    }
-                    7 -> tryNextStream("Manual switch")
-                    8 -> { toggleClosedCaptions(); showSettingsMenu() }
-                    9 -> {
-                        val nextCursor = !p.getBoolean("cursor_mode", false)
-                        p.edit().putBoolean("cursor_mode", nextCursor).apply()
-                        applyControlMode()
-                        Toast.makeText(this, "Control Mode: ${if (nextCursor) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}", Toast.LENGTH_SHORT).show()
-                        showSettingsMenu()
-                    }
-                    10 -> showTrackPickerDialog()
-                    11 -> enterPipMode()
-                    12 -> {
-                        guideOverlay.visibility = View.GONE
-                        showOsdBanner("Live")
-                    }
-                    13 -> checkForAppUpdates()
-                    14 -> {
-                        stopAllPlayback()
-                        masterChannels.clear()
-                        epgMap.clear()
-                        File(filesDir, "channels_cache.json").delete()
-                        lowRamImageLoader.memoryCache?.clear()
-                        refreshCategoriesAndList()
-                        Toast.makeText(this, "Cache cleared — reloading saved playlists...", Toast.LENGTH_SHORT).show()
-                        autoRefreshSavedSources()
-                    }
+        val menuEntries = listOf<Pair<String, () -> Unit>>(
+            "Playlists & Sources (Live / Movies / Series / EPG)" to {
+                if (hasMasterPin()) requirePin("Enter PIN to Access Playlist & EPG URLs") { showAddPlaylistDialog() }
+                else showAddPlaylistDialog()
+            },
+            "Auto-Start App on Boot: ${if (bootOn) "ON" else "OFF"}" to {
+                val nextBoot = !bootOn
+                p.edit().putBoolean("auto_start_boot", nextBoot).apply()
+                if (nextBoot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                    Toast.makeText(this, "Allow 'Display over other apps' so CairoTV can auto-start on boot", Toast.LENGTH_LONG).show()
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+                } else {
+                    Toast.makeText(this, "Auto-Start on Boot: ${if (nextBoot) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                    showSettingsMenu()
                 }
+            },
+            "Wake & Play Last Channel: ${if (lastChOn) "ON" else "OFF"}" to {
+                p.edit().putBoolean("auto_last_channel", !lastChOn).apply()
+                Toast.makeText(this, "Wake & Play Last Channel: ${if (!lastChOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                showSettingsMenu()
+            },
+            "Auto-Update Playlist & EPG on Start: ${if (autoUpdOn) "ON" else "OFF"}" to {
+                p.edit().putBoolean("auto_update_start", !autoUpdOn).apply()
+                Toast.makeText(this, "Auto-Update on Start: ${if (!autoUpdOn) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                showSettingsMenu()
+            },
+            "Show Local Time & Date: ${if (showClock) "ON" else "OFF"}" to {
+                p.edit().putBoolean("show_local_clock", !showClock).apply()
+                applyClockVisibility()
+                Toast.makeText(this, "Show Local Time & Date: ${if (!showClock) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                showSettingsMenu()
+            },
+            "Set Local Timezone" to {
+                showTimezonePickerDialog()
+            },
+            "On-Screen 0-9 Channel Keypad: ${if (showPad) "ON" else "OFF"}" to {
+                p.edit().putBoolean("show_number_pad", !showPad).apply()
+                applyNumberKeypadVisibility()
+                Toast.makeText(this, "On-Screen 0-9 Keypad: ${if (!showPad) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                showSettingsMenu()
+            },
+            "Security & Parental Controls (PIN)" to {
+                requirePin("Security & Parental Controls") { showSecurityMenu() }
+            },
+            "Player Engine: $engineLabel" to {
+                engineMode = (engineMode + 1) % 3
+                val nextName = when (engineMode) { 1 -> "ExoPlayer"; 2 -> "LibVLC"; else -> "Auto" }
+                Toast.makeText(this, "Engine switched to: $nextName", Toast.LENGTH_SHORT).show()
+                playCurrentStream()
+            },
+            "Switch Backup Server" to {
+                tryNextStream("Manual switch")
+            },
+            "Closed Captions (CC): ${if (ccOn) "ON" else "OFF"}" to {
+                toggleClosedCaptions()
+                showSettingsMenu()
+            },
+            "Control Mode: ${if (cursorOn) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}" to {
+                val nextCursor = !cursorOn
+                p.edit().putBoolean("cursor_mode", nextCursor).apply()
+                applyControlMode()
+                Toast.makeText(this, "Control Mode: ${if (nextCursor) "On-Screen Cursor Pad" else "TV Remote (D-Pad)"}", Toast.LENGTH_SHORT).show()
+                showSettingsMenu()
+            },
+            "Audio & Subtitle Tracks" to {
+                showTrackPickerDialog()
+            },
+            "Picture-in-Picture (PiP)" to {
+                enterPipMode()
+            },
+            "Fullscreen Watch Mode" to {
+                guideOverlay.visibility = View.GONE
+                showOsdBanner("Live")
+            },
+            "App Version: v$verName  •  Check for Updates" to {
+                checkForAppUpdates()
+            },
+            "Clear All Cache" to {
+                stopAllPlayback()
+                masterChannels.clear()
+                epgMap.clear()
+                File(filesDir, "channels_cache.json").delete()
+                lowRamImageLoader.memoryCache?.clear()
+                refreshCategoriesAndList()
+                Toast.makeText(this, "Cache cleared — reloading saved playlists...", Toast.LENGTH_SHORT).show()
+                autoRefreshSavedSources()
+            }
+        )
+
+        val labels = menuEntries.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("CairoTV Settings (v$verName)")
+            .setItems(labels) { _, which ->
+                menuEntries[which].second.invoke()
             }
             .setNegativeButton("Close", null)
+
             .show()
     }
 

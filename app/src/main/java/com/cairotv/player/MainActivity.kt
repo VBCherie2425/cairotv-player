@@ -164,24 +164,6 @@ class MainActivity : AppCompatActivity() {
         rvChannels.layoutManager = LinearLayoutManager(this)
 
         val tapToShowGuide = View.OnClickListener {
-            if (event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
-                if (currentFocus !is EditText) {
-                    val digit = (event.keyCode - KeyEvent.KEYCODE_0).toString()
-                    appendChannelDigit(digit)
-                    return true
-                }
-            }
-            if (event.keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
-                if (currentFocus !is EditText) {
-                    val digit = (event.keyCode - KeyEvent.KEYCODE_NUMPAD_0).toString()
-                    appendChannelDigit(digit)
-                    return true
-                }
-            }
-            if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) && typedChannelDigits.isNotEmpty()) {
-                commitTypedChannelNumber()
-                return true
-            }
             if (guideOverlay.visibility != View.VISIBLE) {
                 guideOverlay.visibility = View.VISIBLE
                 bottomOsd.visibility = View.GONE

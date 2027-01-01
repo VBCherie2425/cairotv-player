@@ -573,9 +573,12 @@ class MainActivity : AppCompatActivity() {
                 line.startsWith("#EXTVLCOPT:http-user-agent=") -> curUA = line.removePrefix("#EXTVLCOPT:http-user-agent=")
                 line.startsWith("#KODIPROP:inputstream.adaptive.license_key=") -> curDRM = line.removePrefix("#KODIPROP:inputstream.adaptive.license_key=")
                 !line.startsWith("#") -> {
-                    val finalName = curName.ifBlank { "Channel ${masterChannels.size + 1}" }
-                    addStreamToChannel(finalName, curCat, curLogo, curEpg, line, curUA, curDRM)
-                    curName = ""; curLogo = ""; curCat = "General"; curEpg = ""; curUA = ""; curDRM = ""
+                    val cleanUrl = line.split(" ")[0].trim()
+                    if (cleanUrl.isNotEmpty()) {
+                        val finalName = curName.ifBlank { "Channel ${masterChannels.size + 1}" }
+                        addStreamToChannel(finalName, curCat, curLogo, curEpg, cleanUrl, curUA, curDRM)
+                        curUA = ""; curDRM = ""
+                    }
                 }
             }
         }

@@ -425,4 +425,19 @@
             <Button android:id="@+id/btnNumGo" android:layout_width="48dp" android:layout_height="40dp" android:text="GO" />
         </LinearLayout>
     </LinearLayout>
+    <!-- Fullscreen Video Date & Time Clock (Visible while channel is playing) -->
+    <TextView
+        android:id="@+id/tvFullscreenClock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="14dp"
+        android:background="#80090C12"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:textColor="#F5C451"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="visible" />
+
 </FrameLayout>

@@ -1188,7 +1188,7 @@ class MainActivity : AppCompatActivity() {
     private fun playWithExo(stream: StreamLink) {
         vlcVideoLayout.visibility = View.GONE; exoPlayerView.visibility = View.VISIBLE; showOsdBanner("Connecting Exo...")
         try {
-            val httpFactory = DefaultHttpDataSource.Factory().setUserAgent(stream.userAgent.ifBlank { "CairoTV/2.0 (Linux; Android)" })
+            val httpFactory = DefaultHttpDataSource.Factory().setUserAgent(stream.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
                 .setConnectTimeoutMs(5000).setReadTimeoutMs(5000).setAllowCrossProtocolRedirects(true)
             val mb = MediaItem.Builder().setUri(Uri.parse(stream.url))
             if (stream.drmKey.contains(":")) mb.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).build())
@@ -1203,7 +1203,13 @@ class MainActivity : AppCompatActivity() {
                     )
                     ProgressiveMediaSource.Factory(httpFactory, ef).createMediaSource(mediaItem)
                 }
-                else -> DefaultMediaSourceFactory(this@MainActivity).setDataSourceFactory(httpFactory).createMediaSource(mediaItem)
+                else -> {
+                    val ef = DefaultExtractorsFactory().setTsExtractorFlags(
+                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                    )
+                    DefaultMediaSourceFactory(this@MainActivity, ef).setDataSourceFactory(httpFactory).createMediaSource(mediaItem)
+                }
             }
             applyClosedCaptionsState()
             exoPlayer?.setMediaSource(mediaSource)
@@ -1257,7 +1263,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyClockVisibility() {
         val showClock = prefs().getBoolean("show_local_clock", true)
-        findViewById<View>(R.id.tvLiveClock)?.visibility = if (showClock) View.VISIBLE else View.GONE
+        val vis = if (showClock) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.tvLiveClock)?.visibility = vis
+        findViewById<View>(R.id.tvFullscreenClock)?.visibility = vis
     }
 
     private fun startLiveClockTicker() {
@@ -1270,7 +1278,9 @@ class MainActivity : AppCompatActivity() {
                     val tz = if (tzId.isNotEmpty()) TimeZone.getTimeZone(tzId) else TimeZone.getDefault()
                     val fmt = SimpleDateFormat("EEE, MMM d, yyyy • hh:mm:ss a", Locale.getDefault())
                     fmt.timeZone = tz
-                    tvClock?.text = fmt.format(Calendar.getInstance(tz).time)
+                    val formatted = fmt.format(Calendar.getInstance(tz).time)
+                    tvClock?.text = formatted
+                    findViewById<TextView>(R.id.tvFullscreenClock)?.text = formatted
                 } catch (_: Exception) {}
                 uiHandler.postDelayed(this, 1000L)
             }

@@ -41,6 +41,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: CairoTV v2.7
+          name: CairoTV v2.8
           files: CairoTV.apk
           overwrite: true

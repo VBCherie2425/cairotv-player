@@ -11,15 +11,9 @@
     <application
         android:allowBackup="true"
         android:label="CairoTV"
-<<<<<<< HEAD
-        android:banner="@drawable/cairo_banner"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:icon="@mipmap/ic_launcher"
-=======
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:banner="@drawable/cairo_logo"
->>>>>>> 915ad6a338bdf68ecd240ef77d6bd4a2be89b8cc
         android:largeHeap="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.AppCompat.NoActionBar">

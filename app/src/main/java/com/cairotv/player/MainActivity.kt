@@ -863,6 +863,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (guideOverlay.visibility != View.VISIBLE) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
+                        zapChannel(-1); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                        zapChannel(1); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        tryNextStream("Backup switch"); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
+                        guideOverlay.visibility = View.VISIBLE
+                        bottomOsd.visibility = View.GONE
+                        requestInitialTvFocus()
+                        return true
+                    }
+                }
+            } else if (currentFocus == null) {
+                requestInitialTvFocus()
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (guideOverlay.visibility != View.VISIBLE) {
             when (keyCode) {

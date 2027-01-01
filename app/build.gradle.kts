@@ -11,8 +11,8 @@ android {
         applicationId = "com.cairotv.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.6"
+        versionCode = 20
+        versionName = "2.9"
     }
 
     signingConfigs {

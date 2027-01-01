@@ -1098,13 +1098,13 @@ class MainActivity : AppCompatActivity() {
             failAttemptsForChannel = 0
         } else {
             val now = System.currentTimeMillis()
-            if (now - lastFailoverMs < 350L) {
+            if (now - lastFailoverMs < 150L) {
                 uiHandler.postDelayed({ tryNextStream(reason) }, 400L)
                 return
             }
             lastFailoverMs = now
             failAttemptsForChannel++
-            if (failAttemptsForChannel >= ch.streams.size * 2) {
+            if (failAttemptsForChannel >= ch.streams.size * 4) {
                 tvGuideEpgDetail.text = "All ${ch.streams.size} stream links offline for ${ch.name}"
                 return
             }

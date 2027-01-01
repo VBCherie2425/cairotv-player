@@ -651,7 +651,7 @@ class MainActivity : AppCompatActivity() {
         val u = url.lowercase(Locale.ROOT)
         val n = name.lowercase(Locale.ROOT)
         return when {
-            c.contains("series") || u.contains("/series/") || Regex("s\d{1,2}e\d{1,2}").containsMatchIn(n) -> "SERIES"
+            c.contains("series") || u.contains("/series/") || Regex("""s\d{1,2}e\d{1,2}""").containsMatchIn(n) -> "SERIES"
             c.contains("movie") || c.contains("vod") || u.contains("/movie/") || u.endsWith(".mp4") || u.endsWith(".mkv") -> "MOVIE"
             else -> "LIVE"
         }

@@ -1138,7 +1138,7 @@ class MainActivity : AppCompatActivity() {
             conn.setRequestProperty("User-Agent", stream.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
             val code = conn.responseCode
             conn.disconnect()
-            code in 200..399
+            code in 200..399 || code == 405
         } catch (_: Exception) {
             false
         }
@@ -1171,8 +1171,8 @@ class MainActivity : AppCompatActivity() {
                         currentStreamIndex = chosenIdx
                         playCurrentStream(isFailover = true)
                     } else {
-                        tvGuideEpgDetail.text = "All ${ch.streams.size} links offline for ${ch.name}"
-                        Toast.makeText(this@MainActivity, "All ${ch.streams.size} backup links offline", Toast.LENGTH_SHORT).show()
+                        // Even if HTTP probe was blocked by IPTV token protection, still try playing through links sequentially
+                        playCurrentStream(isFailover = true)
                     }
                 }
             }

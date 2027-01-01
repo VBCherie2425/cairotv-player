@@ -363,6 +363,43 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+
+    private fun checkForAppUpdates() {
+        val currentVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1" } catch (_: Exception) { "2.1" }
+        val apiUrl = "https://github.com" + "/repos/VBCherie2425/cairotv-player/releases/latest"
+        val apkUrl = "https://github.com" + "/VBCherie2425/cairotv-player" + "/releases/latest/download/CairoTV.apk"
+
+        Toast.makeText(this, "Checking for updates (Current: v$currentVer)...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch(Dispatchers.IO) {
+            var releaseName = "Latest Build"
+            var publishedAt = ""
+            try {
+                val conn = URL(apiUrl).openConnection() as HttpURLConnection
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.connectTimeout = 8000
+                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                releaseName = json.optString("name", "Latest Build")
+                publishedAt = json.optString("published_at", "").take(10)
+            } catch (_: Exception) {}
+
+            withContext(Dispatchers.Main) {
+                val msg = if (publishedAt.isNotEmpty()) {
+                    "Installed: v$currentVer\nAvailable: $releaseName ($publishedAt)\n\nDownload and install the latest CairoTV.apk now?"
+                } else {
+                    "Installed: v$currentVer\n\nDownload the latest CairoTV.apk release now?"
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("CairoTV Software Update")
+                    .setMessage(msg)
+                    .setPositiveButton("Download & Install") { _, _ ->
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            }
+        }
+    }
+
     private fun showSettingsMenu() {
         val p = prefs()
         val bootOn = p.getBoolean("auto_start_boot", false)
@@ -384,11 +421,11 @@ class MainActivity : AppCompatActivity() {
             "Audio & Subtitle Tracks",
             "Picture-in-Picture (PiP)",
             "Fullscreen Watch Mode",
-            "Check for App Update (Download Latest APK)",
+            "App Version: v${packageManager.getPackageInfo(packageName, 0).versionName}  •  Check for Updates",
             "Clear All Playlists & Cache"
         )
         AlertDialog.Builder(this)
-            .setTitle("CairoTV Settings")
+            .setTitle("CairoTV Settings (v${packageManager.getPackageInfo(packageName, 0).versionName})")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> if (hasMasterPin()) requirePin("Enter PIN to Access Playlist & EPG URLs") { showAddPlaylistDialog() } else showAddPlaylistDialog()
@@ -429,10 +466,7 @@ class MainActivity : AppCompatActivity() {
                         guideOverlay.visibility = View.GONE
                         showOsdBanner("Live")
                     }
-                    12 -> {
-                        val apkUrl = "https://github.com/VBCherie2425/cairotv-player/releases/latest/download/CairoTV.apk"
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                    }
+                    12 -> checkForAppUpdates()
                     13 -> {
                         val clearAction: () -> Unit = {
                             masterChannels.clear()

@@ -31,7 +31,7 @@ jobs:
           name: CairoTV-Player-APK
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Deploy APK to VPS (http://23.95.75)
+      - name: Deploy APK to VPS (http://23.95.75.140/cairotv.apk)
         if: ${{ secrets.VPS_SSH_KEY != '' }}
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}

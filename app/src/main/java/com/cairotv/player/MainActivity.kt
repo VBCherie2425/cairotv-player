@@ -430,7 +430,7 @@ class MainActivity : AppCompatActivity() {
                         showOsdBanner("Live")
                     }
                     12 -> {
-                        val apkUrl = "http://23.95.75"
+                        val apkUrl = "http://23.95.75.140/cairotv.apk"
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
                     }
                     13 -> {

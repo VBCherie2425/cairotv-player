@@ -34,13 +34,13 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CairoTV v3.1
+          name: CairoTV v3.2
           path: CairoTV.apk
 
       - name: Publish Permanent Download Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: CairoTV v3.1
+          name: CairoTV v3.2
           files: CairoTV.apk
           overwrite: true

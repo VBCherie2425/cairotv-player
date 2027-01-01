@@ -1064,11 +1064,17 @@ class MainActivity : AppCompatActivity() {
         val lc = DefaultLoadControl.Builder().setBufferDurationsMs(2500, 15000, 1500, 2500).build()
         exoPlayer = ExoPlayer.Builder(this, rf).setLoadControl(lc).build().apply {
             addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { cancelWatchdog(); showOsdBanner("ExoPlayer") } }
+                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { cancelWatchdog(); failAttemptsForChannel = 0; showOsdBanner("ExoPlayer") } }
                 override fun onPlayerError(error: PlaybackException) {
                     cancelWatchdog()
                     val ch = visibleChannels.getOrNull(currentChannelIndex)
-                    if (engineMode == 0 && ch != null) playWithVLC(ch.streams.getOrNull(currentStreamIndex)) else tryNextStream("Exo Error")
+                    if (ch != null && ch.streams.size > 1) {
+                        tryNextStream("Link ${currentStreamIndex + 1} failed -> Next")
+                    } else if (engineMode == 0 && ch != null) {
+                        playWithVLC(ch.streams.getOrNull(currentStreamIndex))
+                    } else {
+                        tryNextStream("Exo Error")
+                    }
                 }
             })
         }

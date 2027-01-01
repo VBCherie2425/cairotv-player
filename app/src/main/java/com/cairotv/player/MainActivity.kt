@@ -1120,9 +1120,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private var playGeneration = 0
+
+    private suspend fun isStreamUrlAlive(stream: StreamLink): Boolean {
+        val u = stream.url.trim()
+        if (u.isEmpty()) return false
+        val low = u.lowercase(Locale.ROOT)
+        if (low.contains("youtube.com") || low.contains("youtu.be") || low.startsWith("rtmp") || low.startsWith("rtsp") || low.startsWith("udp")) {
+            return true
+        }
+        return try {
+            val conn = URL(u).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 2000
+            conn.readTimeout = 2000
+            conn.setRequestProperty("User-Agent", stream.userAgent.ifBlank { "VLC/3.0.18 LibVLC/3.0.18" })
+            val code = conn.responseCode
+            conn.disconnect()
+            code in 200..399
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun playCurrentStream(isFailover: Boolean = false) {
         if (!isFailover) failAttemptsForChannel = 0
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
+        playGeneration++
+        val gen = playGeneration
+        if (ch.streams.size > 1 && !isFailover) {
+            tvGuideEpgDetail.text = "Checking ${ch.streams.size} servers for ${ch.name}..."
+            lifecycleScope.launch(Dispatchers.IO) {
+                var chosenIdx = -1
+                for (offset in ch.streams.indices) {
+                    val idx = (currentStreamIndex + offset) % ch.streams.size
+                    withContext(Dispatchers.Main) {
+                        if (gen == playGeneration) {
+                            tvGuideEpgDetail.text = "Testing link ${idx + 1}/${ch.streams.size} for ${ch.name}..."
+                        }
+                    }
+                    if (isStreamUrlAlive(ch.streams[idx])) {
+                        chosenIdx = idx
+                        break
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (gen != playGeneration) return@withContext
+                    if (chosenIdx >= 0) {
+                        currentStreamIndex = chosenIdx
+                        playCurrentStream(isFailover = true)
+                    } else {
+                        tvGuideEpgDetail.text = "All ${ch.streams.size} links offline for ${ch.name}"
+                        Toast.makeText(this@MainActivity, "All ${ch.streams.size} backup links offline", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
         prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).commit()
         saveVodProgress()

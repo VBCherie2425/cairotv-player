@@ -164,6 +164,24 @@ class MainActivity : AppCompatActivity() {
         rvChannels.layoutManager = LinearLayoutManager(this)
 
         val tapToShowGuide = View.OnClickListener {
+            if (event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+                if (currentFocus !is EditText) {
+                    val digit = (event.keyCode - KeyEvent.KEYCODE_0).toString()
+                    appendChannelDigit(digit)
+                    return true
+                }
+            }
+            if (event.keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+                if (currentFocus !is EditText) {
+                    val digit = (event.keyCode - KeyEvent.KEYCODE_NUMPAD_0).toString()
+                    appendChannelDigit(digit)
+                    return true
+                }
+            }
+            if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) && typedChannelDigits.isNotEmpty()) {
+                commitTypedChannelNumber()
+                return true
+            }
             if (guideOverlay.visibility != View.VISIBLE) {
                 guideOverlay.visibility = View.VISIBLE
                 bottomOsd.visibility = View.GONE
@@ -415,6 +433,8 @@ class MainActivity : AppCompatActivity() {
             "Wake & Play Last Channel: ${if (lastChOn) "ON" else "OFF"}",
             "Auto-Update Playlist & EPG on Start: ${if (autoUpdOn) "ON" else "OFF"}",
             "Show Local Time & Date: ${if (p.getBoolean("show_local_clock", true)) "ON" else "OFF"}",
+            "Set Local Timezone",
+            "On-Screen 0-9 Channel Keypad: ${if (p.getBoolean("show_number_pad", false)) "ON" else "OFF"}",
             "Security & Parental Controls (PIN)",
             "Player Engine: $engineLabel",
             "Switch Backup Server",
@@ -798,7 +818,7 @@ class MainActivity : AppCompatActivity() {
     private fun resumeLastWatchedChannel() {
         if (!prefs().getBoolean("auto_last_channel", true)) return
         val lastName = prefs().getString("last_channel_name", "") ?: ""
-        if (lastName.isEmpty()) return
+        if (lastName.isEmpty() || masterChannels.isEmpty()) return
         val lastType = prefs().getString("last_media_type", "LIVE") ?: "LIVE"
         currentMediaType = lastType
         selectedCategory = "All"
@@ -809,7 +829,9 @@ class MainActivity : AppCompatActivity() {
             currentStreamIndex = 0
             guideOverlay.visibility = View.GONE
             findViewById<View>(R.id.welcomeOverlay)?.visibility = View.GONE
-            playCurrentStream()
+            uiHandler.postDelayed({
+                if (currentChannelIndex == idx) playCurrentStream()
+            }, 1200L)
         }
     }
 
@@ -918,6 +940,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+                if (currentFocus !is EditText) {
+                    val digit = (event.keyCode - KeyEvent.KEYCODE_0).toString()
+                    appendChannelDigit(digit)
+                    return true
+                }
+            }
+            if (event.keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+                if (currentFocus !is EditText) {
+                    val digit = (event.keyCode - KeyEvent.KEYCODE_NUMPAD_0).toString()
+                    appendChannelDigit(digit)
+                    return true
+                }
+            }
+            if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) && typedChannelDigits.isNotEmpty()) {
+                commitTypedChannelNumber()
+                return true
+            }
             if (guideOverlay.visibility != View.VISIBLE) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
@@ -1025,7 +1065,7 @@ class MainActivity : AppCompatActivity() {
     private fun playCurrentStream() {
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
-        prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).apply()
+        prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).commit()
         saveVodProgress()
         stopAllPlayback(); findViewById<View>(R.id.ivGuideWatermark)?.visibility = View.GONE; startWatchdog(); updateGuideHeader(ch)
         val useVlc = when (engineMode) { 1 -> false; 2 -> true; else -> stream.format in listOf("rtmp", "rtsp", "udp") || stream.url.startsWith("rtmp", true) || stream.url.startsWith("udp", true) }
@@ -1164,14 +1204,89 @@ class MainActivity : AppCompatActivity() {
     private fun startLiveClockTicker() {
         val tvClock = findViewById<TextView>(R.id.tvLiveClock)
         applyClockVisibility()
-        uiHandler.post(object : Runnable {
+        val clockRunnable = object : Runnable {
             override fun run() {
-                val fmt = SimpleDateFormat("EEE, MMM d, yyyy • hh:mm:ss a", Locale.getDefault())
-                fmt.timeZone = TimeZone.getDefault()
-                tvClock?.text = fmt.format(Date())
+                try {
+                    val tzId = prefs().getString("custom_timezone", "") ?: ""
+                    val tz = if (tzId.isNotEmpty()) TimeZone.getTimeZone(tzId) else TimeZone.getDefault()
+                    val fmt = SimpleDateFormat("EEE, MMM d, yyyy • hh:mm:ss a", Locale.getDefault())
+                    fmt.timeZone = tz
+                    tvClock?.text = fmt.format(Calendar.getInstance(tz).time)
+                } catch (_: Exception) {}
                 uiHandler.postDelayed(this, 1000L)
             }
-        })
+        }
+        uiHandler.post(clockRunnable)
+    }
+
+    private fun showTimezonePickerDialog() {
+        val zones = arrayOf(
+            "Device Local Time (Auto)",
+            "America/New_York",
+            "America/Chicago",
+            "America/Denver",
+            "America/Los_Angeles",
+            "Europe/London",
+            "Europe/Paris",
+            "Africa/Cairo",
+            "Asia/Dubai",
+            "Asia/Riyadh"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Select Local Timezone")
+            .setItems(zones) { _, which ->
+                val chosen = if (which == 0) "" else zones[which]
+                prefs().edit().putString("custom_timezone", chosen).apply()
+                Toast.makeText(this, "Timezone set: ${zones[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private var typedChannelDigits = ""
+    private var digitTuneRunnable: Runnable? = null
+
+    private fun appendChannelDigit(digit: String) {
+        if (typedChannelDigits.length >= 4) typedChannelDigits = ""
+        typedChannelDigits += digit
+        val osd = findViewById<TextView>(R.id.tvChannelNumberOsd)
+        osd?.text = "CH $typedChannelDigits"
+        osd?.visibility = View.VISIBLE
+
+        digitTuneRunnable?.let { uiHandler.removeCallbacks(it) }
+        digitTuneRunnable = Runnable { commitTypedChannelNumber() }
+        uiHandler.postDelayed(digitTuneRunnable!!, 1500L)
+    }
+
+    private fun commitTypedChannelNumber() {
+        digitTuneRunnable?.let { uiHandler.removeCallbacks(it) }
+        val osd = findViewById<TextView>(R.id.tvChannelNumberOsd)
+        osd?.visibility = View.GONE
+        val num = typedChannelDigits.toIntOrNull()
+        typedChannelDigits = ""
+        if (num == null || num < 1 || visibleChannels.isEmpty()) return
+        val targetIdx = num - 1
+        if (targetIdx in visibleChannels.indices) {
+            val targetCh = visibleChannels[targetIdx]
+            val tuneAction: () -> Unit = {
+                currentChannelIndex = targetIdx
+                currentStreamIndex = 0
+                guideOverlay.visibility = View.GONE
+                playCurrentStream()
+            }
+            if (isCategoryLocked(targetCh.category)) {
+                requirePin("Parental Control: ${targetCh.category}", tuneAction)
+            } else {
+                tuneAction()
+            }
+        } else {
+            Toast.makeText(this, "Channel #$num not found", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyNumberKeypadVisibility() {
+        val showPad = prefs().getBoolean("show_number_pad", false)
+        findViewById<View>(R.id.numberKeypadOverlay)?.visibility = if (showPad) View.VISIBLE else View.GONE
     }
 
     private fun showTrackPickerDialog() {

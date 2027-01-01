@@ -1041,15 +1041,43 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private var failAttemptsForChannel = 0
+    private var lastFailoverMs = 0L
+
     private fun tryNextStream(reason: String) {
+        cancelWatchdog()
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
         if (ch.streams.isEmpty()) return
-        currentStreamIndex = (currentStreamIndex + 1) % ch.streams.size
-        showOsdBanner("$reason -> Server ${currentStreamIndex + 1}")
-        playCurrentStream()
+
+        // Manual switch resets attempt counter; automatic failover tries every backup link up to 2 full rounds
+        if (reason.contains("Manual", true) || reason.contains("Cursor", true) || reason.contains("Backup", true)) {
+            failAttemptsForChannel = 0
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastFailoverMs < 350L) {
+                uiHandler.postDelayed({ tryNextStream(reason) }, 400L)
+                return
+            }
+            lastFailoverMs = now
+            failAttemptsForChannel++
+            if (failAttemptsForChannel >= ch.streams.size * 2) {
+                tvGuideEpgDetail.text = "All ${ch.streams.size} stream links offline for ${ch.name}"
+                return
+            }
+        }
+
+        if (ch.streams.size > 1) {
+            currentStreamIndex = (currentStreamIndex + 1) % ch.streams.size
+            tvGuideEpgDetail.text = "Failover (${currentStreamIndex + 1}/${ch.streams.size}): $reason"
+            playCurrentStream(isFailover = true)
+        } else {
+            // Single link: retry once after 2s
+            uiHandler.postDelayed({ playCurrentStream(isFailover = true) }, 2000L)
+        }
     }
 
-    private fun playCurrentStream() {
+    private fun playCurrentStream(isFailover: Boolean = false) {
+        if (!isFailover) failAttemptsForChannel = 0
         val ch = visibleChannels.getOrNull(currentChannelIndex) ?: return
         val stream = ch.streams.getOrNull(currentStreamIndex) ?: return
         prefs().edit().putString("last_channel_name", ch.name).putString("last_media_type", ch.mediaType).commit()
@@ -1354,7 +1382,7 @@ class MainActivity : AppCompatActivity() {
         try { exoPlayer?.stop() } catch (_: Exception) {}
         try { vlcPlayer?.stop() } catch (_: Exception) {}
     }
-    private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 6000) }
+    private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 5000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }
 
     inner class CategoryAdapter(private val cats: List<String>) : RecyclerView.Adapter<CategoryAdapter.VH>() {

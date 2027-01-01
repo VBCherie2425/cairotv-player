@@ -125,6 +125,8 @@
 
             <Button
                 android:id="@+id/tabLive"
+                android:focusable="true"
+                android:background="@drawable/item_focus_bg"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:text="LIVE TV"
@@ -133,6 +135,8 @@
 
             <Button
                 android:id="@+id/tabMovies"
+                android:focusable="true"
+                android:background="@drawable/item_focus_bg"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginStart="6dp"
@@ -142,6 +146,8 @@
 
             <Button
                 android:id="@+id/tabSeries"
+                android:focusable="true"
+                android:background="@drawable/item_focus_bg"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginStart="6dp"
@@ -151,6 +157,8 @@
 
             <Button
                 android:id="@+id/btnSettings"
+                android:focusable="true"
+                android:background="@drawable/item_focus_bg"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginStart="6dp"
@@ -222,12 +230,16 @@
             android:orientation="horizontal">
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvCategories"
+                android:descendantFocusability="afterDescendants"
+                android:focusable="false"
                 android:layout_width="185dp"
                 android:layout_height="match_parent"
                 android:background="#B3111622"
                 android:padding="4dp" />
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvChannels"
+                android:descendantFocusability="afterDescendants"
+                android:focusable="false"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="8dp"

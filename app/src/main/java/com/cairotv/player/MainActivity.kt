@@ -189,8 +189,8 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         findViewById<View>(R.id.welcomeOverlay)?.let { welcome ->
-            welcome.setOnClickListener { welcome.visibility = View.GONE }
-            uiHandler.postDelayed({ welcome.visibility = View.GONE }, 2500L)
+            welcome.setOnClickListener { welcome.visibility = View.GONE; requestInitialTvFocus() }
+            uiHandler.postDelayed({ welcome.visibility = View.GONE; requestInitialTvFocus() }, 2500L)
         }
         initEngines()
         loadSavedPlaylistsFromDisk()
@@ -830,6 +830,7 @@ class MainActivity : AppCompatActivity() {
             typeMatch && catMatch && (q.isEmpty() || ch.name.lowercase(Locale.ROOT).contains(q))
         }
         rvChannels.adapter = ChannelAdapter(visibleChannels)
+        rvChannels.post { requestInitialTvFocus() }
     }
 
 
@@ -848,6 +849,17 @@ class MainActivity : AppCompatActivity() {
         } else {
             lastBackPressMs = now
             Toast.makeText(this, "Press Back again to minimize", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+
+    private fun requestInitialTvFocus() {
+        if (guideOverlay.visibility == View.VISIBLE) {
+            if (visibleChannels.isNotEmpty()) {
+                rvChannels.requestFocus()
+            } else {
+                findViewById<View>(R.id.btnSettings)?.requestFocus()
+            }
         }
     }
 

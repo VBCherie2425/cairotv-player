@@ -430,7 +430,7 @@ class MainActivity : AppCompatActivity() {
                         showOsdBanner("Live")
                     }
                     12 -> {
-                        val apkUrl = "https://github.com"
+                        val apkUrl = "https://github.com/VBCherie2425/cairotv-player/releases/latest/download/CairoTV.apk"
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
                     }
                     13 -> {

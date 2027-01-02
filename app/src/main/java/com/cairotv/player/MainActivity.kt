@@ -1221,12 +1221,40 @@ class MainActivity : AppCompatActivity() {
         newPipeInitialized = true
     }
 
+    private fun resolveYouTubeVideoUrl(rawUrl: String): String {
+        val clean = rawUrl.trim()
+        val low = clean.lowercase(Locale.ROOT)
+        // If it's a /channel/UC..., /@handle, /c/..., or /live URL, resolve the active live videoId first
+        if (low.contains("/channel/") || low.contains("/@") || low.contains("/c/") || low.endsWith("/live")) {
+            val livePageUrl = if (low.endsWith("/live")) clean else clean.trimEnd('/') + "/live"
+            try {
+                val conn = URL(livePageUrl).openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                val html = conn.inputStream.bufferedReader().readText()
+                // Extract canonical watch?v= or videoId from YouTube live page
+                val mWatch = Regex("""https://www\.youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})""").find(html)
+                if (mWatch != null) {
+                    return "https://youtube.com{mWatch.groupValues[1]}"
+                }
+                val mVid = Regex(""""videoId":"([a-zA-Z0-9_-]{11})""""").find(html)
+                if (mVid != null) {
+                    return "https://youtube.com{mVid.groupValues[1]}"
+                }
+            } catch (_: Exception) {}
+        }
+        return clean
+    }
+
     private fun playYouTubeStream(stream: StreamLink) {
         showOsdBanner("Resolving YouTube...")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 ensureNewPipe()
-                val info = StreamInfo.getInfo(ServiceList.YouTube, stream.url)
+                val targetVideoUrl = resolveYouTubeVideoUrl(stream.url)
+                val info = StreamInfo.getInfo(ServiceList.YouTube, targetVideoUrl)
                 val directUrl = when {
                     !info.hlsUrl.isNullOrBlank() -> info.hlsUrl
                     !info.dashMpdUrl.isNullOrBlank() -> info.dashMpdUrl
@@ -1235,7 +1263,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     if (!directUrl.isNullOrBlank()) {
-                        playWithExo(StreamLink(directUrl, "hls", stream.userAgent, stream.drmKey))
+                        val fmt = if (!info.hlsUrl.isNullOrBlank()) "hls" else if (!info.dashMpdUrl.isNullOrBlank()) "dash" else "vod"
+                        playWithExo(StreamLink(directUrl, fmt, stream.userAgent, stream.drmKey))
                     } else {
                         tryNextStream("YT no stream")
                     }

@@ -64,7 +64,10 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -1228,25 +1231,41 @@ class MainActivity : AppCompatActivity() {
     private fun extractYouTubeVideoId(rawUrl: String): String? {
         val clean = rawUrl.trim()
         val low = clean.lowercase(Locale.ROOT)
-        // Direct watch?v=, youtu.be/, or /embed/ ID
+        // 1. Direct watch?v=, youtu.be/, /embed/, or /live/<id>
         val directMatch = Regex("""(?:v=|youtu\.be/|/embed/|/live/)([a-zA-Z0-9_-]{11})""").find(clean)
         if (directMatch != null) return directMatch.groupValues[1]
 
-        // Channel URL (/channel/UC..., /@handle, /c/...) -> fetch /live page to find active stream videoId
+        // 2. Channel URL (/channel/UC..., /@handle, /c/...) -> resolve via NewPipe ChannelInfo & Tabs
         if (low.contains("/channel/") || low.contains("/@") || low.contains("/c/")) {
-            val livePageUrl = if (low.endsWith("/live")) clean else clean.trimEnd('/') + "/live"
             try {
-                val conn = URL(livePageUrl).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                val html = conn.inputStream.bufferedReader().readText()
-                val mWatch = Regex("""watch\?v=([a-zA-Z0-9_-]{11})""").find(html)
-                if (mWatch != null) return mWatch.groupValues[1]
-                val mVid = Regex(""""videoId":"([a-zA-Z0-9_-]{11})"""").find(html)
-                if (mVid != null) return mVid.groupValues[1]
+                ensureNewPipe()
+                val chInfo = ChannelInfo.getInfo(ServiceList.YouTube, clean)
+                // Prefer Live tab first, then Videos tab
+                val sortedTabs = chInfo.tabs.sortedBy { if (it.contentFilters.any { f -> f.contains("live", true) }) 0 else 1 }
+                for (tabLink in sortedTabs) {
+                    try {
+                        val tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, tabLink)
+                        val firstStream = tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().firstOrNull()
+                        if (firstStream != null) {
+                            val m = Regex("""(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})""").find(firstStream.url)
+                            if (m != null) return m.groupValues[1]
+                        }
+                    } catch (_: Throwable) {}
+                }
             } catch (_: Throwable) {}
+
+            // 3. Fallback: YouTube XML RSS feed for /channel/UC...
+            val ucMatch = Regex("""/channel/(UC[a-zA-Z0-9_-]{20,26})""").find(clean)
+            if (ucMatch != null) {
+                try {
+                    val rssUrl = "https://www.youtube.com" + "/feeds/videos.xml?channel_id=" + ucMatch.groupValues[1]
+                    val conn = URL(rssUrl).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 6000
+                    val xml = conn.inputStream.bufferedReader().readText()
+                    val mVid = Regex("""<yt:videoId>([a-zA-Z0-9_-]{11})</yt:videoId>""").find(xml)
+                    if (mVid != null) return mVid.groupValues[1]
+                } catch (_: Throwable) {}
+            }
         }
         return null
     }

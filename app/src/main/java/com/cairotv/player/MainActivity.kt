@@ -8,6 +8,10 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.core.content.FileProvider
 import android.provider.Settings
 import androidx.activity.OnBackPressedCallback
@@ -1221,11 +1225,15 @@ class MainActivity : AppCompatActivity() {
         newPipeInitialized = true
     }
 
-    private fun resolveYouTubeVideoUrl(rawUrl: String): String {
+    private fun extractYouTubeVideoId(rawUrl: String): String? {
         val clean = rawUrl.trim()
         val low = clean.lowercase(Locale.ROOT)
-        // If it's a /channel/UC..., /@handle, /c/..., or /live URL, resolve the active live videoId first
-        if (low.contains("/channel/") || low.contains("/@") || low.contains("/c/") || low.endsWith("/live")) {
+        // Direct watch?v=, youtu.be/, or /embed/ ID
+        val directMatch = Regex("""(?:v=|youtu\.be/|/embed/|/live/)([a-zA-Z0-9_-]{11})""").find(clean)
+        if (directMatch != null) return directMatch.groupValues[1]
+
+        // Channel URL (/channel/UC..., /@handle, /c/...) -> fetch /live page to find active stream videoId
+        if (low.contains("/channel/") || low.contains("/@") || low.contains("/c/")) {
             val livePageUrl = if (low.endsWith("/live")) clean else clean.trimEnd('/') + "/live"
             try {
                 val conn = URL(livePageUrl).openConnection() as HttpURLConnection
@@ -1234,70 +1242,72 @@ class MainActivity : AppCompatActivity() {
                 conn.readTimeout = 8000
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 val html = conn.inputStream.bufferedReader().readText()
-                // Extract canonical watch?v= or videoId from YouTube live page
-                val mWatch = Regex("""https://www\.youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})""").find(html)
-                if (mWatch != null) {
-                    return "https://youtube.com{mWatch.groupValues[1]}"
-                }
-                val mVid = Regex(""""videoId":"([a-zA-Z0-9_-]{11})""""").find(html)
-                if (mVid != null) {
-                    return "https://youtube.com{mVid.groupValues[1]}"
-                }
-            } catch (_: Exception) {}
+                val mWatch = Regex("""watch\?v=([a-zA-Z0-9_-]{11})""").find(html)
+                if (mWatch != null) return mWatch.groupValues[1]
+                val mVid = Regex(""""videoId":"([a-zA-Z0-9_-]{11})"""").find(html)
+                if (mVid != null) return mVid.groupValues[1]
+            } catch (_: Throwable) {}
         }
-        return clean
+        return null
     }
 
-    private fun resolveYouTubeVideoUrl(rawUrl: String): String {
-        val clean = rawUrl.trim()
-        val low = clean.lowercase(Locale.ROOT)
-        // If it's a /channel/UC..., /@handle, /c/..., or /live URL, resolve the active live videoId first
-        if (low.contains("/channel/") || low.contains("/@") || low.contains("/c/") || low.endsWith("/live")) {
-            val livePageUrl = if (low.endsWith("/live")) clean else clean.trimEnd('/') + "/live"
-            try {
-                val conn = URL(livePageUrl).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                val html = conn.inputStream.bufferedReader().readText()
-                // Extract canonical watch?v= or videoId from YouTube live page
-                val mWatch = Regex("""https://www\.youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})""").find(html)
-                if (mWatch != null) {
-                    return "https://youtube.com{mWatch.groupValues[1]}"
-                }
-                val mVid = Regex(""""videoId":"([a-zA-Z0-9_-]{11})""""").find(html)
-                if (mVid != null) {
-                    return "https://youtube.com{mVid.groupValues[1]}"
-                }
-            } catch (_: Exception) {}
+    private fun playYouTubeInWebView(videoId: String) {
+        try {
+            exoPlayerView.visibility = View.GONE
+            vlcVideoLayout.visibility = View.GONE
+            val wv = findViewById<WebView>(R.id.youtubeWebView) ?: return
+            wv.visibility = View.VISIBLE
+            wv.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+            wv.webChromeClient = WebChromeClient()
+            wv.webViewClient = WebViewClient()
+            val embedUrl = "https://youtube-nocookie.com" + videoId + "?autoplay=1&playsinline=1&controls=0&rel=0"
+            wv.loadUrl(embedUrl)
+            cancelWatchdog()
+            showOsdBanner("YouTube Live")
+        } catch (_: Throwable) {
+            tryNextStream("YT WebView Error")
         }
-        return clean
     }
 
     private fun playYouTubeStream(stream: StreamLink) {
         showOsdBanner("Resolving YouTube...")
         lifecycleScope.launch(Dispatchers.IO) {
+            val vidId = try { extractYouTubeVideoId(stream.url) } catch (_: Throwable) { null }
+            if (vidId.isNullOrBlank()) {
+                withContext(Dispatchers.Main) { tryNextStream("YT ID not found") }
+                return@launch
+            }
+            var directUrl: String? = null
+            var fmt = "hls"
             try {
                 ensureNewPipe()
-                val targetVideoUrl = resolveYouTubeVideoUrl(stream.url)
-                val info = StreamInfo.getInfo(ServiceList.YouTube, targetVideoUrl)
-                val directUrl = when {
-                    !info.hlsUrl.isNullOrBlank() -> info.hlsUrl
-                    !info.dashMpdUrl.isNullOrBlank() -> info.dashMpdUrl
-                    info.videoStreams.isNotEmpty() -> info.videoStreams.maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }?.content
-                    else -> null
-                }
-                withContext(Dispatchers.Main) {
-                    if (!directUrl.isNullOrBlank()) {
-                        val fmt = if (!info.hlsUrl.isNullOrBlank()) "hls" else if (!info.dashMpdUrl.isNullOrBlank()) "dash" else "vod"
-                        playWithExo(StreamLink(directUrl, fmt, stream.userAgent, stream.drmKey))
-                    } else {
-                        tryNextStream("YT no stream")
+                val watchUrl = "https://youtube.com" + "/watch?v=" + vidId
+                val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+                when {
+                    !info.hlsUrl.isNullOrBlank() -> { directUrl = info.hlsUrl; fmt = "hls" }
+                    !info.dashMpdUrl.isNullOrBlank() -> { directUrl = info.dashMpdUrl; fmt = "dash" }
+                    info.videoStreams.isNotEmpty() -> {
+                        directUrl = info.videoStreams.maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }?.content
+                        fmt = "vod"
                     }
                 }
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) { tryNextStream("YT Failover") }
+            } catch (_: Throwable) {}
+
+            withContext(Dispatchers.Main) {
+                if (!directUrl.isNullOrBlank()) {
+                    playWithExo(StreamLink(directUrl!!, fmt, stream.userAgent, stream.drmKey))
+                } else {
+                    // Seamless, crash-proof WebView fallback when NewPipe extraction is blocked
+                    playYouTubeInWebView(vidId)
+                }
             }
         }
     }
@@ -1552,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
         cancelWatchdog()
         try { exoPlayer?.stop() } catch (_: Exception) {}
         try { vlcPlayer?.stop() } catch (_: Exception) {}
+        try { findViewById<WebView>(R.id.youtubeWebView)?.apply { loadUrl("about:blank"); visibility = View.GONE } } catch (_: Throwable) {}
     }
     private fun startWatchdog() { cancelWatchdog(); watchdogRunnable = Runnable { tryNextStream("Timeout (6s)") }; uiHandler.postDelayed(watchdogRunnable!!, 5000) }
     private fun cancelWatchdog() { watchdogRunnable?.let { uiHandler.removeCallbacks(it) } }

@@ -1310,7 +1310,11 @@ class MainActivity : AppCompatActivity() {
 </head>
 <body>
 <div id="player"></div>
-<script src="https://youtube.com"></script>
+<script>
+  var tag = document.createElement('script');
+  tag.src = 'https://youtube.com' + '/iframe_api';
+  document.head.appendChild(tag);
+</script>
 <script>
   var player;
   function onYouTubeIframeAPIReady() {

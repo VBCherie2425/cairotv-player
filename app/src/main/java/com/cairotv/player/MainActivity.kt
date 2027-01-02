@@ -228,6 +228,17 @@ class MainActivity : AppCompatActivity() {
                     seekVod.progress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
                     tvVodTime.text = "${formatDurationMs(pos)} / ${formatDurationMs(dur)}"
                 }
+                if (System.currentTimeMillis() / 1000L % 60L == 0L) {
+                    try {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        val wv = findViewById<WebView>(R.id.youtubeWebView)
+                        if (wv != null && wv.visibility == View.VISIBLE) {
+                            wv.onResume()
+                            wv.resumeTimers()
+                            wv.evaluateJavascript("void(0);", null)
+                        }
+                    } catch (_: Throwable) {}
+                }
                 uiHandler.postDelayed(this, 1000L)
             }
         }, 1000L)

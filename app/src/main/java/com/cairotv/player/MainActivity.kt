@@ -1294,16 +1294,62 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
             }
             wv.webChromeClient = WebChromeClient()
             wv.webViewClient = WebViewClient()
-            val ytHost = "https://youtube.com"
-            val embedSrc = ytHost + "/embed/" + videoId + "?autoplay=1&playsinline=1&controls=0&rel=0&modestbranding=1"
-            val html = "<!DOCTYPE html><html><body style='margin:0;padding:0;background:#000;overflow:hidden;'>" +
-                       "<iframe width='100%' height='100%' style='position:fixed;top:0;left:0;width:100%;height:100%;border:0;' " +
-                       "src='" + embedSrc + "' allow='autoplay; encrypted-media; fullscreen' allowfullscreen></iframe>" +
-                       "</body></html>"
+            val ytHost = "https://www.youtube.com"
+            val html = """<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  html, body, #player { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script src="https://youtube.com"></script>
+<script>
+  var player;
+  function onYouTubeIframeAPIReady() {
+    player = new YT.Player('player', {
+      width: '100%',
+      height: '100%',
+      videoId: '$videoId',
+      playerVars: {
+        autoplay: 1,
+        playsinline: 1,
+        controls: 0,
+        rel: 0,
+        modestbranding: 1,
+        iv_load_policy: 3
+      },
+      events: {
+        onReady: function(e) { e.target.playVideo(); },
+        onStateChange: function(e) {
+          if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.CUED) {
+            setTimeout(function() { try { player.playVideo(); } catch(err) {} }, 1000);
+          }
+        },
+        onError: function(e) {
+          setTimeout(function() { try { player.loadVideoById('$videoId'); } catch(err) {} }, 2500);
+        }
+      }
+    });
+  }
+  setInterval(function() {
+    try {
+      if (player && typeof player.getPlayerState === 'function') {
+        var st = player.getPlayerState();
+        if (st !== 1 && st !== 3) { player.playVideo(); }
+      }
+    } catch(e) {}
+  }, 4000);
+</script>
+</body>
+</html>"""
             wv.loadDataWithBaseURL(ytHost, html, "text/html", "UTF-8", null)
             cancelWatchdog()
             showOsdBanner("YouTube Live")
@@ -1316,32 +1362,11 @@ class MainActivity : AppCompatActivity() {
         showOsdBanner("Resolving YouTube...")
         lifecycleScope.launch(Dispatchers.IO) {
             val vidId = try { extractYouTubeVideoId(stream.url) } catch (_: Throwable) { null }
-            if (vidId.isNullOrBlank()) {
-                withContext(Dispatchers.Main) { tryNextStream("YT ID not found") }
-                return@launch
-            }
-            var directUrl: String? = null
-            var fmt = "hls"
-            try {
-                ensureNewPipe()
-                val watchUrl = "https://youtube.com" + "/watch?v=" + vidId
-                val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-                when {
-                    !info.hlsUrl.isNullOrBlank() -> { directUrl = info.hlsUrl; fmt = "hls" }
-                    !info.dashMpdUrl.isNullOrBlank() -> { directUrl = info.dashMpdUrl; fmt = "dash" }
-                    info.videoStreams.isNotEmpty() -> {
-                        directUrl = info.videoStreams.maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }?.content
-                        fmt = "vod"
-                    }
-                }
-            } catch (_: Throwable) {}
-
             withContext(Dispatchers.Main) {
-                if (!directUrl.isNullOrBlank()) {
-                    playWithExo(StreamLink(directUrl!!, fmt, stream.userAgent, stream.drmKey))
-                } else {
-                    // Seamless, crash-proof WebView fallback when NewPipe extraction is blocked
+                if (!vidId.isNullOrBlank()) {
                     playYouTubeInWebView(vidId)
+                } else {
+                    tryNextStream("YT ID not found")
                 }
             }
         }

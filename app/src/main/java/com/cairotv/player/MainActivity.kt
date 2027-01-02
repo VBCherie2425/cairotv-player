@@ -1268,8 +1268,13 @@ class MainActivity : AppCompatActivity() {
             }
             wv.webChromeClient = WebChromeClient()
             wv.webViewClient = WebViewClient()
-            val embedUrl = "https://youtube-nocookie.com" + videoId + "?autoplay=1&playsinline=1&controls=0&rel=0"
-            wv.loadUrl(embedUrl)
+            val ytHost = "https://youtube.com"
+            val embedSrc = ytHost + "/embed/" + videoId + "?autoplay=1&playsinline=1&controls=0&rel=0&modestbranding=1"
+            val html = "<!DOCTYPE html><html><body style='margin:0;padding:0;background:#000;overflow:hidden;'>" +
+                       "<iframe width='100%' height='100%' style='position:fixed;top:0;left:0;width:100%;height:100%;border:0;' " +
+                       "src='" + embedSrc + "' allow='autoplay; encrypted-media; fullscreen' allowfullscreen></iframe>" +
+                       "</body></html>"
+            wv.loadDataWithBaseURL(ytHost, html, "text/html", "UTF-8", null)
             cancelWatchdog()
             showOsdBanner("YouTube Live")
         } catch (_: Throwable) {
